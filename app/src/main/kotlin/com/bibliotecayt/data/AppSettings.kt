@@ -1,0 +1,247 @@
+package com.bibliotecayt.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.mutableStateOf
+import kotlin.reflect.KProperty
+
+/** Preferencia observable por Compose y persistida en SharedPreferences. */
+class Pref<T>(private val sp: SharedPreferences, private val key: String, private val def: T) {
+    private val state = mutableStateOf(load())
+
+    @Suppress("UNCHECKED_CAST")
+    private fun load(): T = when (def) {
+        is Boolean -> sp.getBoolean(key, def) as T
+        is Int -> sp.getInt(key, def) as T
+        else -> sp.getString(key, def as String) as T
+    }
+
+    operator fun getValue(thisRef: Any?, property: KProperty<*>): T = state.value
+
+    operator fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
+        if (state.value == value) return
+        state.value = value
+        val e = sp.edit()
+        when (value) {
+            is Boolean -> e.putBoolean(key, value)
+            is Int -> e.putInt(key, value)
+            else -> e.putString(key, value as String)
+        }
+        e.apply()
+    }
+}
+
+class AppSettings(ctx: Context) {
+    val sp: SharedPreferences = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    // ---- Apariencia ----
+    var themeMode by Pref(sp, "theme", "system")          // system | light | dark | amoled
+    var accent by Pref(sp, "accent", "arcadia")      // arcadia (violeta + coral del logo) | dynamic (del sistema) | colores sueltos
+    var fontScale by Pref(sp, "fscale", 100)
+    var cornerRadius by Pref(sp, "radius", 16)
+    var density by Pref(sp, "density", "normal")          // compact | normal | comfy
+
+    // ---- Navegación ----
+    var navStyle by Pref(sp, "navstyle", "tabs")          // tabs (una pestaña por sección) | classic (Biblioteca con secciones adentro)
+    var tabOrder by Pref(sp, "taborder2", "home,search,library,albums,artists,lists,videos,player,downloads,config")
+    var hiddenTabs by Pref(sp, "hiddentabs", "")
+    var startTab by Pref(sp, "start", "library")
+    var navLabels by Pref(sp, "navlabels", "always")      // always | selected | never
+    var libStart by Pref(sp, "libstart2", 0)              // modo clásico: 0 listas, 1 álbumes, 2 artistas, 3 canciones, 4 videos
+    var tabTapReset by Pref(sp, "tabreset", true)         // tocar la pestaña activa: volver atrás / ir arriba
+    var swipeTabs by Pref(sp, "swipetabs", true)          // deslizar para cambiar de pestaña
+    var openPlayerOnPlay by Pref(sp, "openplayer", false) // al tocar una canción, ir a la pestaña del reproductor
+
+    // ---- Biblioteca ----
+    var albumColumns by Pref(sp, "acols", 3)
+    var coverRatio by Pref(sp, "cratio", "square")        // square | r43
+    var showCoverTitle by Pref(sp, "ctitle", true)
+    var showCoverArtist by Pref(sp, "cartist", true)
+    var singlesAsAlbums by Pref(sp, "singles", true)
+    var rowThumbs by Pref(sp, "rthumbs", true)
+    var rowAlbum by Pref(sp, "ralbum", true)
+    var rowDuration by Pref(sp, "rdur", true)
+    var showDownloadBadge by Pref(sp, "dlbadge", true)    // check azul en lo descargado
+    var showAlbumCount by Pref(sp, "albcount", true)
+    var songSort by Pref(sp, "songsort", 0)               // (v4) sin uso: ahora se usa sortKey
+    var albumSort by Pref(sp, "albsort", 0)               // 0 nombre, 1 artista, 2 recientes
+    var sortKey by Pref(sp, "sortkey", "title")           // orden de la biblioteca: title | artist | album | added | duration | plays | last | year | size | random
+    var sortAsc by Pref(sp, "sortasc", true)
+    var sortSymbols by Pref(sp, "sortsym", "last")        // números y símbolos: first | mixed | last
+    var rowYear by Pref(sp, "ryear", false)               // año en las filas
+    var artistSort by Pref(sp, "artsort", 0)              // 0 nombre, 1 cantidad de canciones
+    var longPress by Pref(sp, "longpress", "menu")        // menu | select
+    var confirmDelete by Pref(sp, "confirmdel", true)
+
+    // ---- Me gusta (♥) ----
+    var heartAction by Pref(sp, "heartact", "like")       // like | pick | download | ask
+    var autoDownloadLiked by Pref(sp, "autodl", false)
+    var notifLike by Pref(sp, "notiflike", true)
+
+    // ---- Cola ----
+    var infiniteQueue by Pref(sp, "infq", "all")          // off | cloud | all
+    var queueLimit by Pref(sp, "qlimit", 0)               // 0 = sin límite
+    var tapPlaysList by Pref(sp, "tapplays", true)
+
+    // ---- Reproductor y audio ----
+    var playerArt by Pref(sp, "part", "large")
+    var playerBg by Pref(sp, "pbg", "cover")              // cover (color de la portada) | theme
+    var playerShowLyrics by Pref(sp, "plyrics", true)     // tarjeta de letra abajo del reproductor
+    var lyricsSize by Pref(sp, "lysize", 18)              // sp
+    var lyricsSynced by Pref(sp, "lysync", true)          // resaltar la línea que suena si hay letra sincronizada
+    var playerDownloadBtn by Pref(sp, "pdl", true)        // botón de descarga (check azul) junto al ♥
+    var resumePlayback by Pref(sp, "resume", true)        // recordar cola, posición, repetir y aleatorio al cerrar la app
+    var playerRadius by Pref(sp, "pradius", 24)
+    var seekButtons by Pref(sp, "seekbtn", true)
+    var seekSeconds by Pref(sp, "seeksec", 10)
+    var miniNext by Pref(sp, "mininext", true)
+    var miniProgress by Pref(sp, "miniprog", true)
+    var keepScreenOn by Pref(sp, "screenon", false)
+    var skipSilence by Pref(sp, "skipsil", false)
+    var pauseOnUnplug by Pref(sp, "unplug", true)
+    var audioFocus by Pref(sp, "focus", true)
+
+    // ---- Streaming y caché ----
+    var streamQuality by Pref(sp, "streamq", "best")      // best | low
+    var cacheMb by Pref(sp, "cachemb", 256)               // tope de la caché de audio (se aplica al reiniciar)
+    var prefetch by Pref(sp, "prefetch", true)            // precargar la próxima canción
+    var streamQualityMobile by Pref(sp, "streamqm", "best")
+    var prefetchWifiOnly by Pref(sp, "prefwifi", false)
+    var prefetchSeconds by Pref(sp, "prefsec", 25)
+
+    // ---- Gestos de deslizar, vibración y nombres propios ----
+    var swipeEnabled by Pref(sp, "swipeon", false)          // deslizar una canción hace algo (apagado de fábrica: choca con deslizar entre pestañas)
+    var swipeRight by Pref(sp, "swiperight", "next")        // hacia la derecha
+    var swipeLeft by Pref(sp, "swipeleft", "queue")         // hacia la izquierda
+    var hapticOn by Pref(sp, "hapticon", true)              // vibración al tocar (interruptor general)
+    var hapticOff by Pref(sp, "hapticoff", "like,player,nav") // secciones con la vibración apagada
+    var hapticStrength by Pref(sp, "hapticstr", "medium")   // light / medium / strong
+    var vocab by Pref(sp, "vocab", "")                      // nombres propios: "id=singular|plural" por línea
+
+    // ---- Escuchar desde la búsqueda ----
+    var searchWarm by Pref(sp, "swarm", 1)                 // cuántos resultados se dejan "listos" de antemano (0 = ninguno)
+    var searchTapMode by Pref(sp, "stap", "inherit")       // inherit / list / single
+    var searchRowAction by Pref(sp, "srowact", "next")     // botón rápido en cada resultado: next / queue / none
+    var searchCloseKb by Pref(sp, "sckb", true)            // al tocar un resultado se esconde el teclado
+    var nowPlayingFx by Pref(sp, "npfx", true)             // efecto de "está sonando" en las filas
+    var coverAutoBorders by Pref(sp, "covautob", false)    // sacar bordes lisos al elegir una portada de la galería
+
+    // ---- Recomendaciones ----
+    var recoEnabled by Pref(sp, "reco", true)
+    var recoCount by Pref(sp, "reconum", 3)
+    var recoPerList by Pref(sp, "recoper", 14)
+    var recoIncludeSaved by Pref(sp, "recosaved", false)
+    var recoMode by Pref(sp, "recomode", "balanced")        // similar / balanced / discover
+    var recoSource by Pref(sp, "recosource", "all")         // all / likes / history / recent
+    var recoNovelty by Pref(sp, "reconovel", "any")         // any / unseen / newArtists
+    var recoOff by Pref(sp, "recooff", "")                  // secciones apagadas (ver RECO_SECTIONS)
+    var recoRefreshHours by Pref(sp, "recorefresh", 12)         // horas entre actualizaciones solas (0 = solo a mano)
+
+    // ---- Descargas ----
+    var askEachTime by Pref(sp, "ask", true)              // hoja de opciones al descargar un link
+    var defaultMode by Pref(sp, "mode", "audio")
+    var audioQuality by Pref(sp, "aq", "original")        // original (M4A) | saver (MP3 96k) | min (MP3 64k)
+    var videoHeight by Pref(sp, "vh", 720)
+    var parallel by Pref(sp, "par", 2)
+    var wifiOnly by Pref(sp, "wifi", false)
+    var dlRetries by Pref(sp, "dlretries", 5)
+    var dlLimitRate by Pref(sp, "dllimit", "0")            // 0 = sin límite; 500K, 1M, 2M
+    var skipDuplicates by Pref(sp, "skipdup", true)
+    var downloadDir by Pref(sp, "dldir", "")              // "" = carpeta de la app; si no, carpeta elegida (SAF)
+
+    // ---- Listas del sistema ----
+    var hiddenSysLists by Pref(sp, "hidsys", "")          // ids separados por coma
+    var recentLimit by Pref(sp, "recentlim", 100)         // cuántas en "Agregadas recientemente"
+    var mostPlayedPeriod by Pref(sp, "mppref", "all")     // week | month | all
+
+    // ---- Widgets y extras ----
+    var widgetAlpha by Pref(sp, "widgetalpha", 85)        // opacidad del fondo de los widgets (0 transparente … 100 sólido)
+    var widgetBg by Pref(sp, "widgetbg", "dark")                 // color del fondo (ver WIDGET_BGS)
+    var widgetCorners by Pref(sp, "widgetcorners", "round")      // round | square
+    var widgetText by Pref(sp, "widgettext", "normal")           // small | normal | large
+    var widgetArtist by Pref(sp, "widgetartist", true)
+    var widgetShuffle by Pref(sp, "widgetshuffle", true)         // botón aleatorio (widget grande)
+    var widgetLike by Pref(sp, "widgetlike", true)               // botón ♥ (widget grande)
+    var egg by Pref(sp, "egg", false)       // sorpresa escondida (se activa en Mantenimiento tocando 🥚 diez veces)
+
+    // ---- Segundo plano / motor ----
+    var stopOnSwipe by Pref(sp, "stopswipe", false)
+    var autoUpdate by Pref(sp, "upd", true)
+    var lastUpdateMs by Pref(sp, "lastupd", "0")
+
+    // =====================================================================================
+    //  ARCADIA
+    // =====================================================================================
+
+    // ---- Ahorro de datos y batería ----
+    var powerMode by Pref(sp, "powermode", "normal")       // normal | performance | saver | ultra
+    var netRules by Pref(sp, "netrules", "")                // "feature=rule;..." (auto | any | wifi | never); vacío = sigue el modo
+    var dataBadge by Pref(sp, "databadge", false)           // mostrar los datos móviles gastados hoy en el reproductor
+    var dataWarnMb by Pref(sp, "datawarn", 0)               // aviso al pasar este tope mensual de datos móviles (0 = sin aviso)
+
+    // ---- Navegación y velocidad ----
+    var navDesign by Pref(sp, "navdesign", "classic")       // compact | classic | modern
+    var tabNames by Pref(sp, "tabnames", "")                // "clave=Nombre;clave=Nombre"
+    var animScale by Pref(sp, "animscale", 70)              // 0 = sin animaciones; 50 muy rápidas; 70 rápidas; 100 normales; 140 lentas
+    var newFeaturesAsked by Pref(sp, "newfeat", false)      // ya se ofreció activar lo nuevo
+
+    // ---- Reproductor ----
+    var playerBgMode by Pref(sp, "pbgmode", if (sp.getString("pbg", "cover") == "theme") "off" else "smooth")
+    var playerBgSource by Pref(sp, "pbgsrc", "mix")          // de dónde sale el color: mix (mezcla) | dominant (el que más predomina) | edges (cada borde ilumina hacia su lado)
+    var playerBgIntensity by Pref(sp, "pbgint", 85)          // fuerza del brillo de los bordes (30..100 %)
+    var prevRestartSec by Pref(sp, "prevsec", 5)            // "anterior": si pasaron más de N s vuelve al inicio; 0 = siempre la anterior
+    var playerInfo by Pref(sp, "pinfo", "album")            // datos bajo el título: lista separada por comas (album,year,genre,trackNo)
+
+    // ---- Álbumes ----
+    var albumAutoComplete by Pref(sp, "albauto", false)     // al guardar una canción con álbum, completar el álbum solo
+    var albumAutoPlay by Pref(sp, "albplay", false)         // también al empezar a sonar una canción con álbum
+    var albumCompleteBtn by Pref(sp, "albbtn", true)        // botón "Completar álbum"
+    var albumSongsMode by Pref(sp, "albsongs", "saved")     // saved (solo las que guardaste) | all (álbum completo) | both
+    var albumListFilter by Pref(sp, "albfilter", "library") // library (como antes) | hearted (con ♥) | heard (escuchaste aunque sea una)
+    var albumManualOrder by Pref(sp, "albmanual", "")       // claves de álbum separadas por \u0002 (orden manual)
+
+    // ---- Artistas y radios ----
+    var artistProfiles by Pref(sp, "artprof", false)        // perfiles completos (foto, bio, discografía)
+    var artistMode by Pref(sp, "artmode", "all")            // followed | all | both
+    var radioEnabled by Pref(sp, "radioon", true)           // permitir radios (si está apagado se ocultan los botones de radio)
+    var radioSmart by Pref(sp, "radiosmart", true)          // radios con filtros de coherencia
+    var radioMode by Pref(sp, "radiomode", "similar")       // artist | similar | discover
+
+    // ---- Biblioteca ----
+    var azIndex by Pref(sp, "azindex", false)
+    var azLetters by Pref(sp, "azletters", true)            // mostrar la letra grande al arrastrar
+    var azRail by Pref(sp, "azrail", true)                  // mostrar el indicador lateral
+    var azStyle by Pref(sp, "azstyle", "rail")              // rail | wheel | bubble
+    var rowGenre by Pref(sp, "rgenre", false)
+    var rowTrackNo by Pref(sp, "rtrack", false)
+    var rowQuality by Pref(sp, "rquality", false)
+    var detailFields by Pref(sp, "dfields", "album,year,genre,trackNo,duration,label,quality,size,path")
+    var menuHidden by Pref(sp, "menuhidden", "")            // ids de acciones del menú ⋮ que se ocultan
+    var menuOrder by Pref(sp, "menuorder", "")              // orden del menú ⋮ (ids separados por coma)
+    var importMarker by Pref(sp, "impmark", true)           // símbolo en canciones importadas de otro lado
+    var metaAuto by Pref(sp, "metaauto", true)              // completar año y datos extra solos
+
+    // ---- Descargas ----
+    var dlValidate by Pref(sp, "dlvalidate", true)          // revisar el archivo al terminar
+    var dlBackoff by Pref(sp, "dlbackoff", true)            // esperas progresivas entre reintentos
+
+    // ---- Copias y almacenamiento ----
+    var autoBackup by Pref(sp, "autobackup", false)
+    var autoBackupDir by Pref(sp, "autobackupdir", "")
+    var autoBackupDays by Pref(sp, "autobackupdays", 7)
+    var lastBackupMs by Pref(sp, "lastbackup", "0")
+
+    // ---- Privacidad ----
+    var logHistory by Pref(sp, "loghistory", true)          // registrar reproducciones (estadísticas y Froom)
+    var lyricsAuto by Pref(sp, "lyricsauto", false)         // buscar la letra sola al abrir la tarjeta
+
+    // ---- Arcadia Froom ----
+    var froomNotify by Pref(sp, "froomnotify", false)       // avisar cuando hay un resumen nuevo (solo mientras la app está activa)
+    var froomAutoplay by Pref(sp, "froomauto", true)        // las historias pasan solas
+    var froomRes by Pref(sp, "froomres", 720)               // ancho del MP4 vertical: 720 (720×1280) | 1080 (1080×1920)
+    var froomReduce by Pref(sp, "froomreduce", false)       // sin movimiento: sin pasar solas, sin fundidos
+    var froomOffered by Pref(sp, "froomoffered", 0)         // clave del último resumen avisado (ver froomOffer)
+
+    // ---- Widgets ----
+    var widgetRefreshProgress by Pref(sp, "widgetprog", false)
+}

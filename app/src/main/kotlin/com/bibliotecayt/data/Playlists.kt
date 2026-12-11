@@ -1,0 +1,79 @@
+package com.bibliotecayt.data
+
+import com.bibliotecayt.App
+
+fun thumbFor(vid: String, thumb: String?): String =
+    thumb?.takeIf { it.isNotBlank() } ?: if (vid.startsWith("loc_") || vid.startsWith("trk_")) "" else "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+
+fun Remote.toSong(pid: Long = 0): PlaylistSong =
+    PlaylistSong(pid, id, title, artist, album, thumb.ifBlank { null }, durationSec, 0, System.currentTimeMillis())
+
+fun PlaylistSong.toRemote(): Remote = Remote(videoId, title, artist, album, durationSec, thumbFor(videoId, thumb))
+
+fun Track.toRemote(): Remote = Remote(trackKey(this), title, artist, album, durationSec, thumbFor(trackKey(this), thumbPath?.let { "file://$it" }))
+
+fun Track.toSong(pid: Long = 0): PlaylistSong =
+    PlaylistSong(pid, trackKey(this), title, artist, album, thumbPath?.let { "file://$it" }, durationSec, 0, System.currentTimeMillis())
+
+/** Operaciones sobre listas de reproducción (las canciones pueden estar en la nube o descargadas). */
+object Playlists {
+    private val dao get() = App.db.dao()
+
+    suspend fun ensureFavorites() {
+        dao.insertPlaylistIgnore(Playlist(id = FAV_ID, name = "Favoritas", createdAt = 0L, sortPos = -1L))
+    }
+
+    suspend fun addSongs(pid: Long, songs: List<PlaylistSong>) {
+        val base = (dao.maxPos(pid) ?: 0L) + 1
+        val now = System.currentTimeMillis()
+        songs.forEachIndexed { i, s -> dao.addSong(s.copy(playlistId = pid, pos = base + i, addedAt = if (s.addedAt > 0) s.addedAt else now)) }
+    }
+
+    /** ♥: agrega o quita de Favoritas. */
+    suspend fun toggleLike(r: Remote) {
+        if (r.id in Store.likedIds.value) dao.removeSong(FAV_ID, r.id)
+        else { addSongs(FAV_ID, listOf(r.toSong())); AlbumAuto.onSaved(r.album, r.artist) }
+    }
+
+    suspend fun reorderSongs(pid: Long, vids: List<String>) {
+        vids.forEachIndexed { i, v -> dao.setSongPos(pid, v, i.toLong()) }
+    }
+
+    suspend fun reorderPlaylists(ids: List<Long>) {
+        ids.forEachIndexed { i, id -> dao.setPlaylistPos(id, i.toLong() + 1) }
+    }
+
+    suspend fun create(name: String): Long = dao.insertPlaylist(Playlist(name = name))
+
+    suspend fun duplicate(pl: Playlist, songs: List<PlaylistSong>) {
+        val id = dao.insertPlaylist(Playlist(name = pl.name + " (copia)"))
+        addSongs(id, songs)
+    }
+
+    suspend fun delete(id: Long) {
+        dao.clearPlaylist(id)
+        dao.deletePlaylist(id)
+    }
+
+    /** Saca canciones de UNA lista (no borra archivos ni las saca de otras listas). */
+    suspend fun removeFrom(pid: Long, vids: Collection<String>) {
+        vids.toList().chunked(500).forEach { dao.removeSongs(pid, it) }
+    }
+
+    /** Descarga solo las canciones que todavía no están en el celular. */
+    fun downloadMissing(songs: List<PlaylistSong>) {
+        val saved = Saved.ids.value
+        val missing = songs.filter { it.videoId !in saved && it.videoId.length == 11 }
+        if (missing.isEmpty()) { toast("Todo está descargado"); return }
+        missing.forEach { Saver.save(it.toRemote(), quiet = true) }
+        toast("Descargando ${missing.size} canciones…")
+    }
+
+    fun downloadMissingSongs(songs: List<LibSong>) {
+        val saved = Saved.ids.value
+        val missing = songs.filter { !it.downloaded && it.videoId !in saved && it.videoId.length == 11 }
+        if (missing.isEmpty()) { toast("Todo está descargado"); return }
+        missing.forEach { Saver.save(it.toRemote(), quiet = true) }
+        toast("Descargando ${missing.size} canciones…")
+    }
+}

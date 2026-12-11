@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Arcadia</string>
+    <string name="playback_channel">Reproducción</string>
+    <string name="widget_small_desc">Portada, título y controles</string>
+    <string name="widget_big_desc">Portada grande, ♥, aleatorio y controles</string>
+    <string name="widget_mini_desc">Portada, play y siguiente en poco espacio</string>
+    <string name="widget_cover_desc">Portada grande con el título y play</string>
+</resources>

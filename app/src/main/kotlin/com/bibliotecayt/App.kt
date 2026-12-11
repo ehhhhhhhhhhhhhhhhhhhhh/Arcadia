@@ -1,0 +1,78 @@
+package com.bibliotecayt
+
+import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import com.bibliotecayt.data.AppDb
+import com.bibliotecayt.data.AppSettings
+import com.bibliotecayt.data.Playlists
+import com.bibliotecayt.data.Store
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+
+class App : Application(), ImageLoaderFactory {
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        settings = AppSettings(this)
+        db = AppDb.build(this)
+        Store.warmUp()   // la biblioteca se carga en segundo plano: las pestañas abren instantáneo
+        scope.launch { Playlists.ensureFavorites() }
+        if (settings.egg) com.bibliotecayt.data.Egg.schedule(this)
+
+        scope.launch {
+            try {
+                YoutubeDL.getInstance().init(this@App)
+                FFmpeg.getInstance().init(this@App)
+                engine.complete(Unit)
+            } catch (e: Throwable) {
+                engine.completeExceptionally(e)
+                return@launch
+            }
+            if (settings.autoUpdate) {
+                val last = settings.lastUpdateMs.toLongOrNull() ?: 0L
+                if (System.currentTimeMillis() - last > 24L * 3600_000L) {
+                    delay(20_000)
+                    // Solo si el modo de consumo lo permite (en Ahorro y Ultra ahorro no se actualiza solo).
+                    if (com.bibliotecayt.data.NetPolicy.allowed(com.bibliotecayt.data.NetFeature.UPDATES)) {
+                        val r = runCatching { com.bibliotecayt.download.YtDlpUpdater.update() }.getOrNull()
+                        if (r != null && r !is com.bibliotecayt.download.YtDlpUpdater.Result.Failed) settings.lastUpdateMs = System.currentTimeMillis().toString()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Caché de imágenes: poca RAM, disco acotado, sin recargar portadas ya vistas. */
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .components { add(com.bibliotecayt.data.SizedUrlMapper()) }
+        .okHttpClient { okhttp3.OkHttpClient.Builder().addInterceptor(com.bibliotecayt.data.NetImageInterceptor()).build() }
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.12).build() }
+        .diskCache { DiskCache.Builder().directory(File(cacheDir, "img")).maxSizeBytes(48L * 1024 * 1024).build() }
+        .crossfade(false)
+        .allowRgb565(true)          // mitad de memoria por portada
+        .respectCacheHeaders(false) // las miniaturas de YouTube se guardan siempre
+        .build()
+
+    companion object {
+        lateinit var instance: App
+            private set
+        lateinit var settings: AppSettings
+            private set
+        lateinit var db: AppDb
+            private set
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val engine = CompletableDeferred<Unit>()
+
+        fun mediaRoot(): File = instance.getExternalFilesDir(null) ?: instance.filesDir
+    }
+}

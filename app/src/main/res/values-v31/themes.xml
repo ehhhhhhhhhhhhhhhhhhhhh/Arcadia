@@ -1,0 +1,6 @@
+<resources>
+    <!-- Android 12+: la pantalla de arranque usa el fondo noche del logo de Arcadia (el ícono aparece sobre ese fondo). -->
+    <style name="Theme.Arcadia" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowSplashScreenBackground">#0F0E1A</item>
+    </style>
+</resources>

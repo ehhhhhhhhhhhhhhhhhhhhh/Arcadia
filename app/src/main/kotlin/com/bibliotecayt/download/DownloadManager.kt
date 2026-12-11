@@ -1,0 +1,334 @@
+package com.bibliotecayt.download
+
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
+import com.bibliotecayt.App
+import com.bibliotecayt.data.Enrich
+import com.bibliotecayt.data.Net
+import com.bibliotecayt.data.NetBlocked
+import com.bibliotecayt.data.NetFeature
+import com.bibliotecayt.data.NetPolicy
+import com.bibliotecayt.data.Security
+import com.bibliotecayt.data.Track
+import com.bibliotecayt.data.MAX_DL_ATTEMPTS
+import com.bibliotecayt.data.backoffMs
+import com.bibliotecayt.data.downscaleCover
+import com.bibliotecayt.data.isRetryable
+import com.bibliotecayt.data.validateDownload
+import com.bibliotecayt.data.md5
+import com.bibliotecayt.data.safeName
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
+
+enum class Status { QUEUED, RUNNING, DONE, ERROR, CANCELED }
+
+/** original = M4A tal cual lo entrega YouTube (~4 MB por tema) · saver = MP3 96k · min = MP3 64k */
+fun audioSpec(q: String): Pair<String, String> = when (q) {
+    "saver" -> "mp3" to "96"
+    "min" -> "mp3" to "64"
+    else -> "m4a" to "best"
+}
+
+data class DlJob(
+    val id: String = UUID.randomUUID().toString(),
+    val url: String,
+    val videoId: String,
+    val title: String,
+    val artist: String,
+    val album: String? = null,
+    val thumbUrl: String?,
+    val durationSec: Long,
+    val isVideo: Boolean,
+    val audioFormat: String,
+    val audioBitrate: String,
+    val height: Int,
+    val squareCover: Boolean = false,
+    val year: Int = 0,
+    val genre: String? = null,
+    val trackNo: Int = 0,
+    val label: String? = null,
+    val status: Status = Status.QUEUED,
+    val progress: Float = 0f,
+    val etaSec: Long = 0,
+    val error: String? = null,
+    val note: String? = null          // aviso mientras corre (por ejemplo "Reintentando en 15 s…")
+) {
+    val qualityLabel: String
+        get() = when {
+            isVideo -> if (height > 0) "MP4 ${height}p" else "MP4 máx."
+            audioFormat == "mp3" -> "MP3 " + (if (audioBitrate == "best") "máx." else audioBitrate + "k")
+            else -> audioFormat.uppercase()
+        }
+}
+
+/** Copia el archivo final a la carpeta elegida por el usuario (Storage Access Framework). */
+object SafWriter {
+    private fun mime(ext: String) = when (ext.lowercase()) {
+        "m4a" -> "audio/mp4"; "mp3" -> "audio/mpeg"; "opus", "ogg" -> "audio/ogg"
+        "mp4" -> "video/mp4"; "mkv" -> "video/x-matroska"; "webm" -> "video/webm"
+        else -> "application/octet-stream"
+    }
+
+    fun copy(tree: Uri, subdirs: List<String>, base: String, src: File): String {
+        val ctx = App.instance
+        var dir = DocumentFile.fromTreeUri(ctx, tree) ?: error("La carpeta elegida ya no está disponible")
+        for (d in subdirs) {
+            dir = dir.findFile(d)?.takeIf { it.isDirectory } ?: dir.createDirectory(d) ?: error("No se pudo crear la carpeta $d")
+        }
+        var name = base
+        var n = 1
+        while (dir.findFile("$name.${src.extension}") != null) name = "$base (${n++})"
+        val f = dir.createFile(mime(src.extension), name) ?: error("No se pudo crear el archivo")
+        ctx.contentResolver.openOutputStream(f.uri)!!.use { o -> src.inputStream().use { it.copyTo(o) } }
+        return f.uri.toString()
+    }
+}
+
+object DownloadManager {
+    private val _jobs = MutableStateFlow<List<DlJob>>(emptyList())
+    val jobs: StateFlow<List<DlJob>> = _jobs
+
+    private val infoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Ids de video con descarga en curso (barato de observar desde listas largas). */
+    val activeIds: StateFlow<Set<String>> by lazy {
+        _jobs.map { l -> l.filter { it.status == Status.QUEUED || it.status == Status.RUNNING }.map { it.videoId }.toSet() }
+            .distinctUntilChanged()
+            .stateIn(App.scope, SharingStarted.Eagerly, emptySet())
+    }
+
+    fun enqueue(job0: DlJob, infoJson: String? = null) {
+        // Seguridad: solo enlaces http(s) válidos (los http se llevan a https); nunca algo que parezca una opción de comando.
+        val url = Security.cleanUrl(job0.url)
+        if (url == null || (job0.videoId.isNotBlank() && !Security.isVideoId(job0.videoId) && job0.videoId.length == 11)) {
+            com.bibliotecayt.data.toast("El enlace no es válido")
+            return
+        }
+        val job = if (url == job0.url) job0 else job0.copy(url = url)
+        if (!job.isVideo && App.settings.skipDuplicates && job.videoId.isNotBlank() && job.videoId in com.bibliotecayt.data.Saved.ids.value) {
+            com.bibliotecayt.data.toast("Ya está en tu biblioteca")
+            return
+        }
+        if (infoJson != null) infoCache[job.id] = infoJson
+        _jobs.update { it + job }
+        startService()
+        pump()
+    }
+
+    private fun startService() {
+        val ctx = App.instance
+        ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java))
+    }
+
+    fun cancel(id: String) {
+        patch(id) { it.copy(status = Status.CANCELED) }
+        runCatching { YoutubeDL.getInstance().destroyProcessById(id) }
+    }
+
+    fun retry(id: String) {
+        patch(id) { it.copy(status = Status.QUEUED, progress = 0f, error = null) }
+        startService()
+        pump()
+    }
+
+    fun clearFinished() {
+        _jobs.update { l -> l.filter { it.status == Status.QUEUED || it.status == Status.RUNNING } }
+    }
+
+    private fun patch(id: String, f: (DlJob) -> DlJob) {
+        _jobs.update { l -> l.map { if (it.id == id) f(it) else it } }
+    }
+
+    @Synchronized
+    private fun pump() {
+        val running = _jobs.value.count { it.status == Status.RUNNING }
+        var slots = App.settings.parallel.coerceAtLeast(1) - running
+        for (j in _jobs.value.filter { it.status == Status.QUEUED }) {
+            if (slots <= 0) break
+            slots--
+            patch(j.id) { it.copy(status = Status.RUNNING) }
+            App.scope.launch { run(j) }
+        }
+    }
+
+    private suspend fun run(j: DlJob) {
+        val root = App.mediaRoot()
+        val tmp = File(root, ".tmp/${j.id}")
+        try {
+            if (App.settings.wifiOnly && Net.isMetered())
+                throw IllegalStateException("\"Solo WiFi\" está activado y no hay WiFi")
+            NetPolicy.check(NetFeature.DOWNLOADS)
+            App.engine.await()
+            tmp.mkdirs()
+
+            val infoFile = infoCache.remove(j.id)?.takeIf { it.isNotBlank() }?.let { txt ->
+                File(tmp, "info.json").also { it.writeText(txt) }
+            }
+
+            fun request(info: File?): YoutubeDLRequest {
+                val req = YoutubeDLRequest(j.url)
+                if (info != null) req.addOption("--load-info-json", info.absolutePath)
+                req.addOption("--no-playlist")
+                req.addOption("--no-mtime")
+                req.addOption("-N", "4")
+                req.addOption("--retries", App.settings.dlRetries.toString())
+                if (App.settings.dlLimitRate != "0") req.addOption("--limit-rate", App.settings.dlLimitRate)
+                req.addOption("-o", tmp.absolutePath + "/out.%(ext)s")
+                req.addOption("--embed-metadata")
+                if (!j.isVideo) {
+                    req.addOption("-x")
+                    when (j.audioFormat) {
+                        "mp3" -> {
+                            req.addOption("-f", "bestaudio/best")
+                            req.addOption("--audio-format", "mp3")
+                            req.addOption("--audio-quality", if (j.audioBitrate == "best") "0" else j.audioBitrate + "K")
+                        }
+                        "opus" -> {
+                            req.addOption("-f", "bestaudio/best")
+                            req.addOption("--audio-format", "opus")
+                        }
+                        else -> {
+                            req.addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+                            req.addOption("--audio-format", "m4a")
+                        }
+                    }
+                } else {
+                    req.addOption("-f", "bv*+ba/b")
+                    val cap = if (j.height > 0) "res:${j.height}," else "res,"
+                    req.addOption("-S", cap + "vcodec:h264,acodec:aac")
+                    req.addOption("--merge-output-format", "mp4")
+                }
+                return req
+            }
+
+            fun exec(info: File?) {
+                var last = -1
+                YoutubeDL.getInstance().execute(request(info), j.id) { p, eta, _ ->
+                    val pct = p.toInt()
+                    if (pct != last) {
+                        last = pct
+                        patch(j.id) { it.copy(progress = (p / 100f).coerceIn(0f, 1f), etaSec = eta) }
+                    }
+                }
+            }
+
+            val exts = setOf("mp3", "m4a", "opus", "mp4", "mkv", "webm", "ogg", "aac")
+            fun canceled() = _jobs.value.firstOrNull { it.id == j.id }?.status == Status.CANCELED
+
+            // Hasta MAX_DL_ATTEMPTS intentos, con esperas progresivas, y solo si el error vale la pena reintentar (red, archivo mal bajado).
+            // Entre intentos no se borra la carpeta temporal: yt-dlp retoma lo ya bajado. Se puede cancelar también durante la espera.
+            var attempt = 0
+            var done: File? = null
+            while (done == null) {
+                attempt++
+                try {
+                    try {
+                        exec(infoFile)
+                    } catch (e: Throwable) {
+                        if (infoFile == null || canceled()) throw e
+                        tmp.listFiles()?.forEach { if (it != infoFile) it.deleteRecursively() }
+                        exec(null)
+                    }
+                    val cand = tmp.listFiles()
+                        ?.filter { it.isFile && it.name.startsWith("out.") && it.extension.lowercase() in exts }
+                        ?.maxByOrNull { it.length() }
+                        ?: error("No se generó el archivo")
+                    if (App.settings.dlValidate) {
+                        val v = validateDownload(cand.length(), probeSeconds(cand), j.durationSec)
+                        if (!v.ok) { cand.delete(); error(v.reason) }       // un archivo malo nunca llega a la biblioteca
+                    }
+                    done = cand
+                } catch (e: Throwable) {
+                    if (canceled() || e is NetBlocked || attempt >= MAX_DL_ATTEMPTS || !isRetryable(e.message)) throw e
+                    val wait = backoffMs(attempt, App.settings.dlBackoff)
+                    patch(j.id) { it.copy(note = "Reintentando en ${wait / 1000} s (intento ${attempt + 1} de $MAX_DL_ATTEMPTS)…", progress = 0f) }
+                    var waited = 0L
+                    while (waited < wait && !canceled()) { delay(500); waited += 500 }
+                    patch(j.id) { it.copy(note = null) }
+                    if (canceled()) throw e
+                }
+            }
+            val out: File = done ?: error("No se generó el archivo")
+
+            val base = safeName(j.title)
+            val size = out.length()
+            com.bibliotecayt.data.DataMeter.add("downloads", size)
+            val tree = App.settings.downloadDir
+            val finalPath: String
+            if (tree.isBlank()) {
+                val dir = if (j.isVideo) File(root, "Videos") else File(root, "Musica/${safeName(j.artist)}")
+                dir.mkdirs()
+                var dest = File(dir, "$base.${out.extension}")
+                var n = 1
+                while (dest.exists()) dest = File(dir, "$base (${n++}).${out.extension}")
+                if (!out.renameTo(dest)) { out.copyTo(dest, true); out.delete() }
+                finalPath = dest.absolutePath
+            } else {
+                val subs = if (j.isVideo) listOf("Videos") else listOf("Musica", safeName(j.artist))
+                finalPath = SafWriter.copy(Uri.parse(tree), subs, base, out)
+                out.delete()
+            }
+
+            // Completa álbum / año / género / sello que falten (primero la descripción, después el catálogo en línea)
+            val info = if (j.isVideo || !App.settings.metaAuto) null else runCatching {
+                Enrich.complete(j.videoId, j.title, j.artist, j.durationSec, j.album, j.year, j.genre, j.trackNo, j.label)
+            }.getOrNull()
+            App.db.dao().insert(
+                Track(
+                    videoId = j.videoId, title = j.title, artist = j.artist, album = info?.album ?: j.album,
+                    filePath = finalPath, isVideo = j.isVideo, durationSec = j.durationSec,
+                    thumbPath = downloadThumb(j), quality = j.qualityLabel, sizeBytes = size, sourceUrl = j.url,
+                    year = info?.year ?: j.year, label = info?.label ?: j.label, genre = info?.genre ?: j.genre,
+                    trackNo = info?.trackNo ?: j.trackNo
+                )
+            )
+            if (!j.isVideo) com.bibliotecayt.data.AlbumAuto.onSaved(info?.album ?: j.album, j.artist)   // completa el álbum solo (si está activado)
+            patch(j.id) { it.copy(status = Status.DONE, progress = 1f) }
+        } catch (e: Throwable) {
+            patch(j.id) {
+                if (it.status == Status.CANCELED) it
+                else it.copy(status = Status.ERROR, error = (e.message ?: "Error desconocido").trim().takeLast(300))
+            }
+        } finally {
+            tmp.deleteRecursively()
+            pump()
+        }
+    }
+
+    /** Duración real del archivo en segundos (equivalente a ffprobe: el propio Android lee el contenedor). null si no se pudo leer. */
+    private fun probeSeconds(f: File): Double? = runCatching {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(f.absolutePath)
+            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { it / 1000.0 }
+        } finally { runCatching { r.release() } }
+    }.getOrNull()
+
+    /** Una portada por URL (las canciones de un mismo álbum comparten el archivo): menos espacio. */
+    private fun downloadThumb(j: DlJob): String? {
+        val u = j.thumbUrl?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            val dir = File(App.instance.filesDir, "thumbs").apply { mkdirs() }
+            val f = File(dir, md5(u) + ".jpg")
+            if (!f.exists() || f.length() == 0L) {
+                if (!Net.download(NetFeature.COVERS, u, f)) return null
+                downscaleCover(f, j.squareCover)
+            }
+            f.absolutePath
+        }.getOrNull()
+    }
+}
