@@ -59,4 +59,28 @@ class GestureLogicTest {
         assertTrue(max.amplitude in 1..255 && max.durationMs in 5..100)
         assertEquals(hapticSpec("medium", "tick"), hapticSpec("raro", "tick"))
     }
+
+    @Test fun strongReallyReachesFullAmplitude() {
+        // antes el máximo llegaba apenas a 128/255: ahora la fuerza máxima usa toda la amplitud sin alargar la vibración
+        assertEquals(255, hapticSpec("strong", "click").amplitude)
+        assertEquals(255, hapticSpec("strong", "heavy").amplitude)
+        assertTrue(hapticSpec("medium", "click").amplitude >= 150)
+        assertTrue(hapticSpec("light", "click").amplitude >= 60)
+        for (st in listOf("light", "medium", "strong")) for (k in listOf("tick", "click", "heavy")) assertTrue(hapticSpec(st, k).durationMs <= 70)
+    }
+
+    @Test fun multiPulsePatterns() {
+        val ok = hapticPattern("medium", "success")!!
+        assertEquals(ok.timings.size, ok.amplitudes.size)
+        assertEquals(0, ok.amplitudes[0])
+        val err = hapticPattern("strong", "error")!!
+        assertEquals(err.timings.size, err.amplitudes.size)
+        assertTrue(err.amplitudes.max() == 255)
+        assertTrue(hapticPattern("medium", "tick") == null)
+    }
+
+    @Test fun confirmAreaExistsAndIsOnByDefault() {
+        assertTrue("confirm" in HapticAreas.ids)
+        assertFalse("confirm" in parseAreas(HapticAreas.DEFAULT_OFF))
+    }
 }

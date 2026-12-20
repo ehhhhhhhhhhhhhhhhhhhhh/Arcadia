@@ -1,0 +1,21 @@
+# Rendimiento — qué se evaluó y qué no (Arcadia 6.2)
+
+**No se midió nada**: donde se desarrolló no hay Android SDK, dispositivo ni Profiler, así que no hay cifras de antes/después y no afirmo ninguna mejora global.
+
+## Auditoría por código (confirmado)
+- Las listas perezosas de Biblioteca, Artistas, Álbumes, Búsqueda e Inicio usan `key` estable en todos los `items`.
+- Las consultas de Room corren en `Dispatchers.IO`; la biblioteca se carga al arrancar en segundo plano (`Store.warmUp`).
+- La verificación de red está centralizada (`Net`/`NetPolicy`): sin red o con la regla en «Nunca», no se hace la petición.
+- Las portadas se reducen a ~400 px al guardarlas; caché de imágenes de 48 MB y 12 % de RAM.
+- El actualizador no usa tareas periódicas ni servicios: una consulta de unos KB como mucho 2 veces por día, 6 s después de abrir.
+
+## Evaluado y NO aplicado (por riesgo sin poder probar)
+| Técnica | Decisión |
+|---|---|
+| **R8 / reducción de recursos** | Disponible con `-Pminify=true` + `proguard-rules.pro`, **apagado**: youtubedl-android (Jackson, binarios), Room y Media3 usan reflexión; una regla faltante rompería la reproducción o las descargas solo en release. Probar en un dispositivo antes de activarlo. |
+| **Baseline Profile / Macrobenchmark** | `profileinstaller` ya está incluido. Un perfil escrito a mano sin generarlo en un dispositivo puede ser inválido; se genera con un módulo de Macrobenchmark (requiere dispositivo). |
+| **JankStats** | Útil para medir tirones, pero agrega una dependencia y sin dispositivo no aportaría datos. |
+| **Índices nuevos en Room** (p. ej. `playlist_songs(videoId)`) | Cambiar el esquema obliga a una migración 6→7 que no pude ejecutar; un descuido impediría abrir la base de **todos** los usuarios. Se hace solo si una medición lo justifica. |
+
+## Cómo medir (cuando tengas el celular)
+Inicio en frío: `adb shell am start -W com.bibliotecayt/.MainActivity` (TotalTime). Fluidez: Perfetto o Android Studio Profiler → Frame timeline, con biblioteca grande. Memoria/batería: Profiler tras 1 hora de reproducción.

@@ -1,3 +1,13 @@
+# Registro de progreso — Arcadia 6.2
+
+Hecho en 6.2: actualizador GitHub + workflows + versión única, copia/recuperación de la BD, defaults solo para instalaciones nuevas, quitar colas múltiples y omitir silencios, letras automáticas, favorito de artista, listas sin tope, encuadre de fotos, asistente de bienvenida.
+
+**Pendiente (no se hizo)**: rediseño y comparación de resolución de audio (§3), transmisión real a Cast/Alexa, cabecera panorámica y secciones del perfil de artista, bordes iluminados del reproductor, fade mejorado, estadísticas de consumo por rubro con gráficos, widgets personalizables, completar álbumes en segundo plano con año, revisión del índice A–Z, mediciones de rendimiento, pruebas en dispositivo.
+
+**Primeros archivos a mirar si el primer build falla**: `download/AppUpdater.kt`, `ui/UpdateHost.kt`, `ui/Onboarding.kt`, `ui/LibraryScreen.kt` (lista de listas), `ui/Common.kt` (`PersonPhoto`), `data/DbSafety.kt`, `app/build.gradle.kts` (firma y `resValue`).
+
+---
+
 # Registro de progreso — Arcadia 6.0
 
 Estado del trabajo al momento de armar el ZIP final. Detalle por punto de la especificación en `AUDITORIA.md`.
@@ -37,3 +47,12 @@ Cualquier error de Gradle indica archivo y línea; todos los archivos están com
 
 ## Punto de continuación
 Compilar → corregir lo que marque Gradle → probar en un dispositivo con los modos de consumo, widgets y Froom → medir datos y batería.
+
+
+## Pendiente tras la 6.1
+- §5 memoria persistente de recomendaciones/radios (recomendado, escuchado, ignorado) y rotación.
+- §6 revisión de homónimos en artistas y orden cronológico de discografía.
+- §15 paginación de playlists muy grandes (hoy sin tope pero se cargan completas).
+- §16 crear colas desde el menú de canción/álbum/artista (hoy: guardar la cola actual y cambiar entre colas) y colas de radio con continuación.
+- §3 Cast / Alexa / DLNA (ver `DISPOSITIVOS.md`).
+- Archivos nuevos o muy cambiados que más probablemente fallen en el primer build: `ui/LyricsCard.kt`, `ui/DeleteFile.kt`, `player/PlaybackService.kt`, `ui/AppRoot.kt` (superposición), `ui/OutputDevices.kt`, `data/QueueStore.kt`.

@@ -27,9 +27,29 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+        instance = this
         handle(intent)
         setContent { AppTheme { AppRoot() } }
+    }
+
+    /** Notificación del reproductor (Android 13+): se pide la primera vez que suena algo, no al abrir la app. */
+    fun askNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val sp = getSharedPreferences("settings", MODE_PRIVATE)
+        if (sp.getBoolean("notif_asked", false)) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        sp.edit().putBoolean("notif_asked", true).apply()
+        notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
+
+    companion object { @Volatile var instance: MainActivity? = null }
+
+    override fun onResume() {
+        super.onResume()
+        // volvió de «Instalar apps desconocidas»: seguir con la instalación ya verificada
+        if (com.bibliotecayt.download.UpdateUi.needsInstallPermission && com.bibliotecayt.download.AppUpdater.canInstall()) com.bibliotecayt.download.AppUpdater.install()
     }
 
     override fun onNewIntent(intent: Intent) {

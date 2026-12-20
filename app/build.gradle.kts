@@ -1,9 +1,21 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+// Versión y repositorio de actualizaciones: un solo archivo (version.properties) en la raíz del proyecto
+val versionProps = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
+val appVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: versionProps.getProperty("versionCode").trim().toInt()
+val appVersionName = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() } ?: versionProps.getProperty("versionName").trim()
+val appUpdateRepo = (project.findProperty("updateRepo") as String?)?.takeIf { it.isNotBlank() } ?: versionProps.getProperty("updateRepo", "").trim()
+
+// Firma de release: la clave sale SOLO de variables de entorno (GitHub Secrets en CI). Nunca va en el código.
+// Sin ellas se firma con la clave debug (compilaciones locales: se instalan encima de las que ya tenías con esa clave).
+val releaseKeyFile = System.getenv("ARCADIA_KEYSTORE_FILE")?.takeIf { it.isNotBlank() && File(it).exists() }
 
 android {
     namespace = "com.bibliotecayt"
@@ -13,14 +25,28 @@ android {
         applicationId = "com.bibliotecayt"
         minSdk = 24
         targetSdk = 34
-        versionCode = 6
-        versionName = "6.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+        resValue("string", "update_repo", appUpdateRepo)
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }  // sin x86: APK mucho más chico
+    }
+    signingConfigs {
+        if (releaseKeyFile != null) create("arcadiaRelease") {
+            storeFile = File(releaseKeyFile)
+            storePassword = System.getenv("ARCADIA_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ARCADIA_KEY_ALIAS")
+            keyPassword = System.getenv("ARCADIA_KEY_PASSWORD")
+        }
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            // R8 queda APAGADO por defecto: youtubedl-android, Room y Media3 usan reflexión y no pude probar las reglas en un
+            // dispositivo. Se puede evaluar con -Pminify=true (reglas en proguard-rules.pro). Ver docs/RENDIMIENTO.md.
+            val minify = project.findProperty("minify") == "true"
+            isMinifyEnabled = minify
+            isShrinkResources = minify
+            if (minify) proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("arcadiaRelease") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

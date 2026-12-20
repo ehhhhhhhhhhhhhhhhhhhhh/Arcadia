@@ -40,6 +40,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.bibliotecayt.App
 import com.bibliotecayt.data.*
+import com.bibliotecayt.player.PlaybackStatus
 import com.bibliotecayt.player.PlayerController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -216,9 +217,12 @@ fun PlayerTab() {
                     if (extraInfo.isNotBlank())
                         Text(extraInfo, style = MaterialTheme.typography.bodySmall, color = fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (s.playerOutputBtn) OutputDeviceButton(fg)
                 if (s.playerDownloadBtn) PlayerDownloadButton(song, fg)
                 NowHeart(song)
             }
+
+            PlaybackBanner(fg)
 
             // Barra de progreso
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -349,16 +353,42 @@ private fun PlayerDownloadButton(song: LibSong, tint: Color) {
     val saved by Saved.ids.collectAsState()
     val done = song.downloaded || song.videoId in saved
     val busy = song.videoId in active
-    Box(Modifier.size(48.dp).clickable(enabled = !done && !busy && song.videoId.length == 11) { Saver.save(song.toRemote()) }, contentAlignment = Alignment.Center) {
+    val canDelete = done && App.settings.tapCheckDeletes
+    Box(Modifier.size(48.dp).clickable(enabled = canDelete || (!done && !busy && song.videoId.length == 11)) {
+        if (done) DeleteFileUi.ask(song.videoId) else Saver.save(song.toRemote())
+    }, contentAlignment = Alignment.Center) {
         when {
-            done -> Icon(Icons.Default.CheckCircle, "Descargada", tint = DownloadBlue, modifier = Modifier.size(28.dp))
+            done -> Icon(Icons.Default.CheckCircle, if (canDelete) "Descargada. Tocá para eliminar el archivo" else "Descargada", tint = DownloadBlue, modifier = Modifier.size(28.dp))
             busy -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = tint)
             song.videoId.length == 11 -> Icon(Icons.Default.ArrowCircleDown, "Descargar", tint = tint.copy(alpha = 0.85f), modifier = Modifier.size(28.dp))
         }
     }
 }
 
-// ---------------- letra ----------------
+// ---------------- avisos de reproducción ----------------
+/** "Reintentando…", "Sin conexión…" o "No pude reproducir X" con Reintentar / Siguiente. Solo aparece cuando algo no anda. */
+@Composable
+private fun PlaybackBanner(fg: Color) {
+    val msg = PlaybackStatus.message ?: return
+    val waiting = PlaybackStatus.waitingUser
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+            .background(Color.Black.copy(alpha = 0.30f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (waiting) Icon(Icons.Default.Info, null, Modifier.size(18.dp), tint = fg)
+            else CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = fg)
+            Text(msg, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodySmall, color = fg)
+        }
+        if (waiting) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { PlaybackStatus.retryNow() }) { Text("Reintentar", color = fg) }
+            TextButton(onClick = { PlaybackStatus.clear(); PlayerController.next() }) { Text("Siguiente", color = fg) }
+        }
+    }
+}
+
+// ---------------- letra (la tarjeta está en LyricsCard.kt) y cola ----------------
 @Composable
 private fun QueueScreen(onClose: () -> Unit) {
     BackHandler(onBack = onClose)

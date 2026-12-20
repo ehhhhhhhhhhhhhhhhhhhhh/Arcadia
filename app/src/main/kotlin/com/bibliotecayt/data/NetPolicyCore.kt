@@ -20,6 +20,7 @@ enum class NetFeature(val id: String, val label: String, val detail: String) {
     ARTISTS("artists", "Perfiles de artistas", "Foto, biografía y discografía de un artista."),
     DOWNLOADS("downloads", "Descargas", "Bajar canciones y videos al celular."),
     UPDATES("updates", "Actualizar el motor de descarga", "Buscar una versión nueva de yt-dlp en GitHub."),
+    APP_UPDATE("appupdate", "Actualizar Arcadia", "Buscar versiones nuevas de Arcadia en GitHub (un archivo de pocos KB, como mucho dos veces por día)."),
     SPOTIFY("spotify", "Importar desde Spotify", "Leer una lista pública de Spotify por su enlace.");
 
     companion object {
