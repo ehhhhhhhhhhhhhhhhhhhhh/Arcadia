@@ -23,7 +23,9 @@ class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        freezeOldDefaults()          // ANTES de crear los ajustes: quien ya usaba Arcadia no ve cambiar nada solo
         settings = AppSettings(this)
+        com.bibliotecayt.data.DbSafety.backupIfUpgrading(this, packageManager.getPackageInfo(packageName, 0).let { if (android.os.Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else @Suppress("DEPRECATION") it.versionCode })
         db = AppDb.build(this)
         Store.warmUp()   // la biblioteca se carga en segundo plano: las pestañas abren instantáneo
         scope.launch { Playlists.ensureFavorites() }
@@ -50,6 +52,21 @@ class App : Application(), ImageLoaderFactory {
                 }
             }
         }
+    }
+
+    /** Valores de fábrica de 6.2 solo para instalaciones nuevas (ver data/DefaultsLogic.kt). */
+    private fun freezeOldDefaults() {
+        val sp = getSharedPreferences("settings", MODE_PRIVATE)
+        val existing = sp.all.isNotEmpty() || databaseList().isNotEmpty()
+        val todo = com.bibliotecayt.data.defaultsToFreeze(existing, sp.all.keys, sp.getInt("defaults_ver", 0))
+        val e = sp.edit()
+        for ((k, v) in todo) when (v) {
+            is Boolean -> e.putBoolean(k, v)
+            is Int -> e.putInt(k, v)
+            else -> e.putString(k, v as String)
+        }
+        if (existing && !sp.contains("onb_done")) e.putBoolean("onb_done", true)   // el asistente es solo para instalaciones nuevas
+        e.putInt("defaults_ver", com.bibliotecayt.data.DEFAULTS_VERSION).apply()
     }
 
     /** Caché de imágenes: poca RAM, disco acotado, sin recargar portadas ya vistas. */

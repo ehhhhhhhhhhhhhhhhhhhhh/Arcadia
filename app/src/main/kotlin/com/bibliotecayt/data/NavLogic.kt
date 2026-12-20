@@ -78,3 +78,10 @@ fun compactCell(totalWidthDp: Int, count: Int): Int = if (count <= 0) totalWidth
 
 /** ¿Entran todas con un mínimo de [minDp] por pestaña? Si no, el compacto reduce íconos en vez de desplazarse. */
 fun compactFits(totalWidthDp: Int, count: Int, minDp: Int = 36): Boolean = count <= 0 || totalWidthDp / count >= minDp
+
+/** Pestaña con la que arranca la app: "last" = la última que usaste, "home" = Inicio, otro = la pestaña fija elegida. */
+fun startKeyFor(mode: String, startTab: String, lastTab: String): String = when (mode) {
+    "last" -> lastTab.ifBlank { startTab }
+    "home" -> "home"
+    else -> startTab
+}

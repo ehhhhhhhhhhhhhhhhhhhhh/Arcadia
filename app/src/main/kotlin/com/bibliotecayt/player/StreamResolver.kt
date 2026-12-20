@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Convierte "ytstream:<id>" en la URL real de audio justo cuando hace falta.
@@ -26,6 +29,12 @@ object StreamResolver : ResolvingDataSource.Resolver {
     private val cache = ConcurrentHashMap<String, Pair<String, Long>>()
     private val locks = ConcurrentHashMap<String, Any>()
     private val ytDlpOnly = ConcurrentHashMap.newKeySet<String>()
+    private val resolving = ConcurrentHashMap.newKeySet<String>()
+    private const val YTDLP_TIMEOUT_S = 25L
+    private val watch = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "resolver-watch").apply { isDaemon = true } }
+
+    /** ¿Se está obteniendo ahora mismo el enlace de audio de esta canción? (el reproductor lo usa para no darla por trabada) */
+    fun isResolving(id: String): Boolean = id in resolving
 
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         if (dataSpec.uri.scheme != "ytstream") return dataSpec
@@ -68,7 +77,11 @@ object StreamResolver : ResolvingDataSource.Resolver {
         val key = "$id#$q"
         val hit = cache[key]
         if (hit != null && hit.second > System.currentTimeMillis() + 120_000) hit.first
-        else resolve(id, q, fallbackYtDlp).also { prune(); cache[key] = it }.first
+        else {
+            resolving.add(id)
+            try { resolve(id, q, fallbackYtDlp).also { prune(); cache[key] = it }.first }
+            finally { resolving.remove(id) }
+        }
     }
 
     private fun resolve(id: String, q: String, fallbackYtDlp: Boolean): Pair<String, Long> {
@@ -82,6 +95,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
     private fun viaYtDlp(id: String, quality: String): Pair<String, Long> {
         try {
             runBlocking { App.engine.await() }
+            val timedOut = AtomicBoolean(false)
             fun run(fast: Boolean): String {
                 val req = YoutubeDLRequest("https://www.youtube.com/watch?v=$id")
                 req.addOption("--no-playlist")
@@ -95,9 +109,15 @@ object StreamResolver : ResolvingDataSource.Resolver {
                     else -> "bestaudio[ext=m4a]/bestaudio"
                 })
                 req.addOption("-g")
-                return YoutubeDL.getInstance().execute(req).out
+                // yt-dlp no puede quedarse colgado para siempre: pasado el tope se corta el proceso y se avisa del error.
+                val pid = "res-$id-${System.nanoTime()}"
+                val killer = watch.schedule(Runnable {
+                    timedOut.set(true)
+                    runCatching { YoutubeDL.getInstance().destroyProcessById(pid) }
+                }, YTDLP_TIMEOUT_S, TimeUnit.SECONDS)
+                try { return YoutubeDL.getInstance().execute(req, pid, null).out } finally { killer.cancel(false) }
             }
-            val out = try { run(true) } catch (e: Exception) { run(false) }
+            val out = try { run(true) } catch (e: Exception) { if (timedOut.get()) throw IOException("yt-dlp tardó demasiado en responder", e) else run(false) }
             val url = out.lines().map { it.trim() }.firstOrNull { it.startsWith("http") }
                 ?: throw IOException("No se obtuvo la URL de audio")
             return url to System.currentTimeMillis() + 4 * 3600_000L

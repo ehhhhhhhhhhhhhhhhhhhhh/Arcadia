@@ -111,6 +111,7 @@ object Catalog {
         val ref = albumKeyOf(page.artist, page.name)
         val json = albumToJson(page); val now = System.currentTimeMillis()
         dao.refreshAlbumCache(browseId, page.year, page.thumb, json, now)     // también los vínculos con nombres de tu biblioteca
+        migrateLegacyFav(ref, browseId)
         dao.putAlbumCache(AlbumCache(ref, browseId, page.name, page.artist, page.year, null, page.thumb, json, now))
         page
     }
@@ -133,6 +134,7 @@ object Catalog {
         val h = hit ?: return@withContext null
         val page = album(h.browseId, force) ?: return@withContext null
         if (dao.albumCache(ref)?.browseId != h.browseId) {
+            migrateLegacyFav(ref, h.browseId)
             dao.putAlbumCache(AlbumCache(ref, h.browseId, page.name, page.artist, page.year, null, page.thumb, albumToJson(page), System.currentTimeMillis()))
         }
         page
@@ -149,10 +151,34 @@ object Catalog {
         favAlbums.map { l -> l.map { it.ref }.toSet() }.stateIn(App.scope, SharingStarted.Eagerly, emptySet())
     }
 
-    suspend fun toggleFavAlbum(name: String, artist: String, thumb: String?) {
-        val ref = albumKeyOf(artist, name)
-        if (ref in favAlbumKeys.value) dao.removeFavAlbum(ref)
-        else dao.putFavAlbum(FavAlbum(ref, name, artist, thumb, System.currentTimeMillis()))
+    /** Clave de biblioteca → edición de YouTube Music vinculada (para saber a qué edición pertenece un favorito antiguo). */
+    val albumLinks: StateFlow<Map<String, String>> by lazy {
+        dao.albumLinksFlow().map { l -> l.associate { it.ref to it.browseId } }.stateIn(App.scope, SharingStarted.Eagerly, emptyMap())
+    }
+
+    /**
+     * Corazón del álbum. Solo agrega o quita filas de "álbumes favoritos" de ESTA edición (ver AlbumIdentity.kt):
+     * no toca canciones, me gusta de canciones, historial, descargas, listas ni otros álbumes con el mismo nombre.
+     * [browseId] = la edición de YouTube Music si se conoce; [alsoKeys] = otras claves de biblioteca del mismo álbum.
+     */
+    suspend fun toggleFavAlbum(name: String, artist: String, thumb: String?, browseId: String? = null, alsoKeys: Set<String> = emptySet()) {
+        val key = albumKeyOf(artist, name)
+        val refs = dao.favAlbumsOnce().map { it.ref }.toSet()
+        val links = dao.albumCacheAll().associate { it.ref to it.browseId }
+        when (val plan = planFavToggle(refs, browseId, alsoKeys + key, key, links)) {
+            is FavPlan.Add -> { dao.putFavAlbum(FavAlbum(plan.ref, name, artist, thumb, System.currentTimeMillis())); SavedAlbums.trigger(SaveTrigger.ALBUM_LIKED, name, artist, thumb) }
+            is FavPlan.Remove -> { plan.refs.forEach { dao.removeFavAlbum(it) }; SavedAlbums.onAlbumUnliked(name, artist) }
+        }
+    }
+
+    /** Antes de cambiar la edición vinculada a [key], el favorito antiguo con esa clave pasa a su propia edición. */
+    private suspend fun migrateLegacyFav(key: String, newBrowseId: String) {
+        val old = dao.albumCache(key)?.browseId
+        val refs = dao.favAlbumsOnce()
+        val row = refs.firstOrNull { it.ref == key } ?: return
+        val to = legacyFavMigration(refs.map { it.ref }.toSet(), key, old, newBrowseId) ?: return
+        dao.removeFavAlbum(key)
+        dao.putFavAlbum(row.copy(ref = to))
     }
 
     // ---------------- artistas ----------------

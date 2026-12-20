@@ -58,7 +58,7 @@ fun trackKey(t: Track): String = t.videoId.ifBlank { "trk_" + t.id }
 private fun thumbModel(path: String?): String? = path?.takeIf { it.isNotBlank() }?.let { "file://$it" }
 
 /** Une lo descargado y lo guardado en listas en una sola lista sin repetidos (gana lo descargado). */
-fun buildLibrary(tracks: List<Track>, listSongs: List<PlaylistSong>): List<LibSong> {
+fun buildLibrary(tracks: List<Track>, listSongs: List<PlaylistSong>, kept: Map<String, KeptInfo> = emptyMap()): List<LibSong> {
     val out = LinkedHashMap<String, LibSong>()
     for (t in tracks.sortedByDescending { it.addedAt }) {
         if (t.isVideo) continue
@@ -72,7 +72,9 @@ fun buildLibrary(tracks: List<Track>, listSongs: List<PlaylistSong>): List<LibSo
         if (vid.isBlank() || out.containsKey(vid)) continue
         val f = rows.first()
         val added = rows.maxOf { if (it.addedAt > 0) it.addedAt else if (it.pos > 1_000_000_000_000L) it.pos else 0L }
-        out[vid] = LibSong(vid, f.title, f.artist, f.album, f.thumb?.takeIf { it.isNotBlank() }, f.durationSec, null, added)
+        val k = kept[vid]          // datos que se guardaron al eliminar el archivo (año, género…)
+        out[vid] = LibSong(vid, f.title, f.artist, f.album, f.thumb?.takeIf { it.isNotBlank() }, f.durationSec, null, added,
+            k?.year ?: 0, k?.genre?.takeIf { it.isNotBlank() })
     }
     return out.values.toList()
 }

@@ -101,6 +101,86 @@ object Library {
         }
     }
 
+    // ---------- check azul: eliminar SOLO el archivo descargado ----------
+    /** Un borrado que se puede deshacer unos segundos: el archivo espera en un nombre oculto hasta que se confirma. */
+    data class DeletedFile(val track: Track, val trash: File?, val bytes: Long, val addedHolder: Boolean, val kind: DeleteKind)
+
+    private val trashSp by lazy { App.instance.getSharedPreferences("trash", android.content.Context.MODE_PRIVATE) }
+    private fun trashAdd(p: String) { trashSp.edit().putStringSet("p", (trashSp.getStringSet("p", emptySet()) ?: emptySet()) + p).apply() }
+    private fun trashDrop(p: String) { trashSp.edit().putStringSet("p", (trashSp.getStringSet("p", emptySet()) ?: emptySet()) - p).apply() }
+
+    /** Qué pasa al tocar el check azul de esta canción (ver DeleteFileLogic.kt). */
+    suspend fun deleteKindOf(t: Track): DeleteKind = withContext(Dispatchers.IO) {
+        val external = t.filePath.startsWith("content://") && t.sourceUrl.isBlank()
+        val inList = t.videoId.isNotBlank() && App.db.dao().listCountOf(t.videoId) > 0
+        deleteKind(t.videoId, external, inList)
+    }
+
+    /** Tamaño que se libera al borrar el archivo (0 si no se puede saber). */
+    fun fileBytes(t: Track): Long =
+        if (t.filePath.startsWith("content://")) t.sizeBytes else File(t.filePath).length().takeIf { it > 0 } ?: t.sizeBytes
+
+    /**
+     * Elimina el archivo descargado y NADA más: la canción sigue en la biblioteca con sus datos, me gusta, historial y listas.
+     * Devuelve lo necesario para deshacer (solo si el archivo se pudo apartar), o null si no hay nada que deshacer.
+     * Los archivos del celular que la app no creó no se borran nunca: solo se quitan de la biblioteca.
+     */
+    suspend fun deleteFile(t: Track, kind: DeleteKind): DeletedFile? {
+        val bytes = fileBytes(t)
+        if (kind == DeleteKind.EXTERNAL_REMOVE_ONLY || kind == DeleteKind.LOCAL_ONLY_REMOVE_ALL) {
+            deleteAll(listOf(t))                // deleteAll ya respeta los archivos externos
+            return null
+        }
+        withContext(Dispatchers.Main) { PlayerController.removeSongs(setOf(trackKey(t)), setOf(t.id.toString())) }
+        return withContext(Dispatchers.IO) {
+            val dao = App.db.dao()
+            var holder = false
+            if (kind == DeleteKind.KEEP_SONG_ADD_HOLDER) {
+                dao.insertPlaylistIgnore(Playlist(id = KEPT_ID, name = KEPT_NAME, createdAt = 0L, sortPos = -2L))
+                val thumb = t.thumbPath?.takeIf { it.isNotBlank() }?.let { "file://$it" }
+                dao.addSong(PlaylistSong(KEPT_ID, t.videoId, t.title, t.artist, t.album, thumb, t.durationSec, 0L, t.addedAt))
+                holder = true
+            }
+            KeptStore.put(t.videoId, KeptInfo(t.year, t.genre ?: "", t.label ?: "", t.trackNo, t.discNo))   // antes de borrar la fila
+            var trash: File? = null
+            if (t.filePath.startsWith("content://")) {
+                runCatching { DocumentFile.fromSingleUri(App.instance, Uri.parse(t.filePath))?.delete() }
+            } else {
+                val f = File(t.filePath)
+                if (f.exists()) {
+                    val tf = File(f.parentFile, ".trash_" + f.name)
+                    if (f.renameTo(tf)) { trash = tf; trashAdd(tf.absolutePath) } else f.delete()
+                }
+            }
+            dao.delete(t)                       // la portada propia NO se borra: la usa la canción aunque no tenga archivo
+            DeletedFile(t, trash, bytes, holder, kind).takeIf { trash != null }
+        }
+    }
+
+    /** Deshacer: devuelve el archivo a su lugar y la fila de la canción. */
+    suspend fun undoDeleteFile(d: DeletedFile): Boolean = withContext(Dispatchers.IO) {
+        val tf = d.trash ?: return@withContext false
+        if (!tf.exists()) return@withContext false
+        if (!tf.renameTo(File(d.track.filePath))) return@withContext false
+        trashDrop(tf.absolutePath)
+        val dao = App.db.dao()
+        dao.insert(d.track)
+        if (d.addedHolder) { dao.removeSong(KEPT_ID, d.track.videoId); KeptStore.remove(d.track.videoId) }
+        true
+    }
+
+    /** Pasado el tiempo de deshacer: el archivo apartado se elimina de verdad. */
+    suspend fun finalizeDelete(d: DeletedFile) = withContext(Dispatchers.IO) {
+        d.trash?.let { runCatching { it.delete() }; trashDrop(it.absolutePath) }
+        Unit
+    }
+
+    /** Al abrir la app: lo que haya quedado apartado de un borrado que no se confirmó (la app se cerró) se elimina. */
+    suspend fun cleanTrash() = withContext(Dispatchers.IO) {
+        for (p in trashSp.getStringSet("p", emptySet()) ?: emptySet()) runCatching { File(p).delete() }
+        trashSp.edit().remove("p").apply()
+    }
+
     /** "Quitar de la biblioteca": borra el archivo (si lo hay) y la saca de TODAS las listas. */
     suspend fun removeEverywhere(songs: List<LibSong>) {
         if (songs.isEmpty()) return

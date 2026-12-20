@@ -1,3 +1,39 @@
+# Arcadia 6.2 — Estado contra la especificación 6.2
+
+Clasificación: **CÓDIGO** = confirmado leyendo el código · **JVM** = confirmado con pruebas en la JVM · **PENDIENTE** = implementado pero sin probar en Android/GitHub · **NO HECHO** = no se implementó.
+Nada de Android/Compose se compiló ni se ejecutó (no hay SDK donde se trabajó).
+
+| Punto | Estado | Detalle |
+|---|---|---|
+| §1 Optimización | Parcial | Auditoría por código (claves en listas, IO, caché). **Sin mediciones.** R8, Baseline Profile, JankStats, índices Room: evaluados y NO activados por riesgo (`RENDIMIENTO.md`). |
+| §2 Actualizador GitHub | PENDIENTE + JVM | Lógica (versiones, políticas, SHA-256, firma, reanudación, scripts): JVM. Descarga/instalación/UI/workflows: sin probar. **Clave de firma: decisión tuya** (`ACTUALIZACIONES.md`). Sin canal beta dentro de la app ni despliegue gradual. |
+| §2.8 Preservar datos | CÓDIGO | Sin cambios de esquema Room; copia previa de la BD + botón de recuperación; defaults nuevos solo para instalaciones nuevas (JVM). |
+| §3 Rediseño de reproducción / comparar InnerTube, yt-dlp, servidor, proveedores | NO HECHO | Se mantiene el sistema de 6.1 (watchdog, reintentos acotados, clasificación de versiones). No hice la comparación con pruebas reales (necesita red y dispositivo). |
+| §4 Recuperación y precarga | 6.1 | Sin cambios en 6.2. |
+| §5 Reproductor | Parcial | Superpuesto por defecto en instalaciones nuevas. NO HECHO: bordes iluminados 85–90 %, mejora del fade, revisión de insets/Atrás. |
+| §5/§17 Quitar colas múltiples y omitir silencios | CÓDIGO | Quitados. |
+| §6 Transmisión | NO HECHO | Sigue el selector de salida de 6.1 (`DISPOSITIVOS.md`); Cast/Alexa no implementados. |
+| §7 Artistas | Parcial | Hecho: favorito ♥ separado de Seguir (JVM+UI sin probar), ambos en la biblioteca, peso en recomendaciones, encuadre de fotos. NO HECHO: cabecera panorámica, secciones «Música / En tu biblioteca», «Mostrar más» de discografía, oyentes mensuales, foto real obligatoria para artistas de la biblioteca (siguen mostrando la portada si no hay foto guardada). |
+| §8–§9 Biblioteca/Álbumes | Parcial | Defaults nuevos (Canciones primero, tradicional, orden por artista, selección larga, sin cantidad). NO HECHO: revisión del índice A–Z con scroll rápido, completar álbumes en segundo plano con año. |
+| §10 Álbumes/favoritos | 6.1 | Identidad de álbum y 4 modos de guardado ya en 6.1. |
+| §11 Listas | CÓDIGO | Sin tope de 300 en listas del sistema; propias primero; 5 + «Ver más»; borrar desde Biblioteca → Listas ya existía. |
+| §12 Recomendaciones | Parcial | Último mes por defecto; seguidos/favoritos influyen. NO HECHO: validación extra de resultados, reinicio de scroll. |
+| §13 Imágenes | Parcial | `PersonPhoto`. NO HECHO: auditoría completa de caché/bordes de YouTube. |
+| §14 Letras | CÓDIGO + JVM | **Bug real:** la opción «buscar sola» no la leía ningún código. Ahora busca al cambiar de canción; 25 sp. |
+| §15 Tema | 6.1 | Violeta + coral ya aplicados. |
+| §16 Widgets | 6.1 | Sin cambios. |
+| §17 Defaults | JVM | Tabla aplicada con las salvedades de abajo. |
+| §18 Tutorial | PENDIENTE + JVM | 8 pasos, salteable, repetible. **No resalta elementos reales** con un foco: muestra la pantalla real detrás de una tarjeta. |
+| §19 Permisos | Parcial | Notificaciones al empezar a sonar. Resto sin cambios. |
+| §20 Estadísticas | NO HECHO | Sigue el contador de 6.1 (se agregó el rubro «appupdate»). |
+| §21 Pruebas reales | NO HECHO | 376 pruebas JVM de la lógica pura. Ninguna prueba de reproducción, rendimiento, batería ni del actualizador en un dispositivo. |
+
+## Interpretaciones de la tabla de defaults
+- «Menú: Tradicional» = `navStyle=classic` (una sola pestaña Biblioteca). «Navegación/Barra: Compacta» ya era el estado actual y no se tocó.
+- «Historial: último mes» = fuente de recomendaciones «Solo lo reciente» (30 días).
+- «Fotos reales» / «Perfiles completos» = el ajuste de perfiles de artista.
+- La tabla no menciona letras automáticas; las dejé **activadas** en instalaciones nuevas porque la especificación pide que funcionen.
+
 # Arcadia 6.0 — Auditoría contra la especificación
 
 Estado de cada punto de `Prompt_Arcadia.txt`, **medido contra el código real** (no contra lo que se pretendía hacer).
@@ -121,3 +157,20 @@ Límites: el MP4 **no lleva audio** y no se probó en ningún dispositivo (el co
 3. Migración de canciones entre carpetas (❌).
 4. Froom: música de acompañamiento, detalle/reproducción desde escenas, período personalizado, audio en el MP4 (❌).
 5. Firmas GPG de yt-dlp (❌).
+
+
+---
+## Ronda 6.1 — hallazgos y clasificación
+
+| Tema | Hallazgo | Clasificación |
+|---|---|---|
+| Compilación | `LyricsCard` llamada y no definida en la 6.0 | Confirmado por código (corregido) |
+| Reproducción | Vigilante de 8 s sin mirar avance; a los 3 intentos salta sola sin avisar; intentos se reponían al llegar a READY; caché vaciada desde el 2.º intento; yt-dlp sin tope | Confirmado por código (corregido) |
+| Reproducción | Causa exacta de la lentitud al arrancar / cortes al terminar lo precargado en un teléfono real | Pendiente de reproducir |
+| Álbumes | El favorito usaba `artista+nombre` normalizado: dos ediciones con el mismo nombre compartían fila | Confirmado por código (corregido, con pruebas lógicas) |
+| Álbumes | «Desaparecen canciones al quitar el ♥ de un álbum»: ningún camino de código borra canciones al alternar ese corazón; lo que sí puede pasar es que un álbum que solo se veía por su fila favorita deje de verse | Pendiente de reproducir (la causa de borrado real no se encontró) |
+| Háptica | Amplitud máxima 128/255 y 16 ms | Confirmado por código (corregido) |
+| Check azul | Solo decorativo; no había forma de borrar solo el archivo | Confirmado (implementado) |
+| Playlists sin límite | No hay tope en base de datos ni listas; la cola del reproductor tiene una ventana de 400 canciones a propósito (memoria) | Confirmado por código (sin cambios) |
+
+Las pruebas son de **lógica pura** (JVM). Nada de Android/Compose se compiló ni se probó en un dispositivo.

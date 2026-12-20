@@ -1,0 +1,48 @@
+name: Política de una versión publicada
+
+# Cambia, sin recompilar, cómo se ofrece una versión ya publicada: obligatoria (con o sin plazo), retirada o bloqueada.
+# Edita el update.json del lanzamiento. Solo afecta a lo que la app lee: «releases/latest/download/update.json».
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Etiqueta del lanzamiento (ej. v6.2)"
+        required: true
+      min_version_code:
+        description: "Instalaciones con versionCode menor a este número deben actualizar (vacío = no cambiar, 0 = nadie)"
+        required: false
+      mandatory_after:
+        description: "Fecha límite UTC AAAA-MM-DD (vacío = no cambiar; «-» = sin plazo, obligatoria desde ya)"
+        required: false
+      halted:
+        description: "Retirar esta versión (true) o volver a ofrecerla (false)"
+        required: false
+        default: "no_cambiar"
+        type: choice
+        options: [ "no_cambiar", "true", "false" ]
+      blocked:
+        description: "versionCode bloqueados separados por coma (vacío = no cambiar)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Aplicar política
+        run: |
+          gh release download "${{ inputs.tag }}" -p update.json --clobber
+          ARGS=()
+          [ -n "${{ inputs.min_version_code }}" ] && ARGS+=(--min-version-code "${{ inputs.min_version_code }}")
+          if [ -n "${{ inputs.mandatory_after }}" ]; then
+            if [ "${{ inputs.mandatory_after }}" = "-" ]; then ARGS+=(--mandatory-after ""); else ARGS+=(--mandatory-after "${{ inputs.mandatory_after }}"); fi
+          fi
+          case "${{ inputs.halted }}" in true|false) ARGS+=(--halted "${{ inputs.halted }}");; esac
+          [ -n "${{ inputs.blocked }}" ] && ARGS+=(--blocked "${{ inputs.blocked }}")
+          python3 scripts/set_policy.py "${ARGS[@]}"
+          gh release upload "${{ inputs.tag }}" update.json --clobber

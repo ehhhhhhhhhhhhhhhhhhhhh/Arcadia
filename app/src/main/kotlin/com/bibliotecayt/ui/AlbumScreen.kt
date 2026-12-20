@@ -30,6 +30,7 @@ fun AlbumScreen(key: String, onBack: () -> Unit) {
     val albums by Store.albums.collectAsState()
     val liked by Store.likedIds.collectAsState()
     val favKeys by Catalog.favAlbumKeys.collectAsState()
+    val albumLinks by Catalog.albumLinks.collectAsState()
     val remoteId = key.takeIf { it.startsWith("yt:") }?.removePrefix("yt:")
 
     var page by remember(key) { mutableStateOf<AlbumPageData?>(null) }
@@ -101,7 +102,10 @@ fun AlbumScreen(key: String, onBack: () -> Unit) {
         val secs = shown.sumOf { it.durationSec }
         if (secs > 0) add(fmtLong(secs))
     }.joinToString(" · ")
-    val isFav = albumKeyOf(artist, name) in favKeys
+    // El corazón es de ESTA edición (browseId); las filas antiguas solo valen para la edición vinculada a su clave.
+    val editionId = page?.browseId ?: remoteId
+    val favKeysOfAlbum = setOfNotNull(albumKeyOf(artist, name), local?.key)
+    val isFav = albumFavState(favKeys, editionId, favKeysOfAlbum, albumLinks)
 
     Column(Modifier.fillMaxSize()) {
         if (sel.active) SelectionBar(sel, playable)
@@ -117,7 +121,7 @@ fun AlbumScreen(key: String, onBack: () -> Unit) {
                             label = { Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             leadingIcon = { Icon(Icons.Default.Person, null, Modifier.size(18.dp)) }
                         )
-                        FilledTonalIconButton(onClick = { scope.launch { Catalog.toggleFavAlbum(name, artist, cover) } }) {
+                        FilledTonalIconButton(onClick = { scope.launch { Catalog.toggleFavAlbum(name, artist, cover, editionId, setOfNotNull(local?.key)) } }) {
                             Icon(if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (isFav) "Quitar el álbum de favoritos" else "Álbum favorito")
                         }
                     }
@@ -164,11 +168,12 @@ fun AlbumScreen(key: String, onBack: () -> Unit) {
             add(Act("Agregar a una lista de reproducción…", Icons.Default.PlaylistAdd) { dlg = 2 })
             if (playable.any { !it.downloaded }) add(Act("Descargar las que faltan", Icons.Default.Download) { Playlists.downloadMissingSongs(playable) })
             add(Act(if (isFav) "Quitar el álbum de favoritos" else "Marcar el álbum como favorito", if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder) {
-                scope.launch { Catalog.toggleFavAlbum(name, artist, cover) }
+                scope.launch { Catalog.toggleFavAlbum(name, artist, cover, editionId, setOfNotNull(local?.key)) }
             })
             add(Act("Marcar todas las canciones como favoritas", Icons.Default.Favorite) {
                 val toAdd = playable.filter { it.videoId.length == 11 && it.videoId !in liked }
                 scope.launch { Playlists.addSongs(FAV_ID, toAdd.map { it.toPlaylistSong(FAV_ID) }) }
+                if (toAdd.isNotEmpty()) SavedAlbums.trigger(SaveTrigger.SONG_LIKED, name, artist, cover)
                 toast(if (toAdd.isEmpty()) "Ya estaban todas en Favoritas" else "${toAdd.size} canciones agregadas a Favoritas")
             })
             if (Radios.enabled && playable.any { it.videoId.length == 11 }) {

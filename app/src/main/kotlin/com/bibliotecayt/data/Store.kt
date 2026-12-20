@@ -26,7 +26,7 @@ object Store {
 
     /** Todas tus canciones, descargadas o solo guardadas en alguna lista, sin repetidos. null = todavía cargando. */
     val library: StateFlow<List<LibSong>?> by lazy {
-        combine(music, listSongs) { m, l -> if (m == null || l == null) null else buildLibrary(m, l) }
+        combine(music, listSongs) { m, l -> if (m == null || l == null) null else buildLibrary(m, l, KeptStore.all()) }
             .flowOn(Dispatchers.Default).stateIn(App.scope, SharingStarted.Eagerly, null)
     }
 

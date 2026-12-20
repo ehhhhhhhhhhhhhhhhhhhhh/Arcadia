@@ -1,9 +1,13 @@
 package com.bibliotecayt.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -65,7 +69,7 @@ fun orderedTabs(s: AppSettings): List<NavTab> {
 fun visibleTabs(s: AppSettings): List<NavTab> {
     val hidden = s.hiddenTabs.split(",").toSet()
     val classic = s.navStyle == "classic"
-    return orderedTabs(s).filter { (it !in classicHidden || !classic) && (alwaysVisible(it) || it.key !in hidden) }
+    return orderedTabs(s).filter { (it !in classicHidden || !classic) && (alwaysVisible(it) || it.key !in hidden) && !(it == NavTab.PLAYER && s.playerMode == "overlay") }
 }
 
 /** Tocar la pestaña en la que ya estás: sale del detalle / vuelve atrás / sube al principio. */
@@ -167,7 +171,8 @@ private fun ClassicBar(tabs: List<NavTab>, current: NavTab, names: Map<String, S
         }
         return
     }
-    val scroll = rememberScrollState()
+    val scroll = remember { ScrollState(0) }            // no se guarda: la barra no reaparece desplazada
+    BringSelectedIntoView(scroll, tabs.indexOf(current), 70)
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.navigationBarsPadding().horizontalScroll(scroll).padding(horizontal = 4.dp, vertical = 6.dp)) {
             tabs.forEach { t ->
@@ -189,16 +194,25 @@ private fun ClassicBar(tabs: List<NavTab>, current: NavTab, names: Map<String, S
     }
 }
 
+/** Lleva la barra hasta la pestaña activa (sin recordar el desplazamiento anterior). [itemDp] = ancho aproximado de cada pestaña. */
+@Composable
+private fun BringSelectedIntoView(scroll: ScrollState, index: Int, itemDp: Int) {
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { itemDp.dp.toPx() }
+    LaunchedEffect(index) { if (index >= 0) scroll.animateScrollTo(((index - 1) * px).toInt().coerceAtLeast(0)) }
+}
+
 @Composable
 private fun ModernBar(tabs: List<NavTab>, current: NavTab, names: Map<String, String>, onSelect: (NavTab) -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
     val ms = animMs(220)
+    val barScroll = remember { ScrollState(0) }         // no se guarda: la barra no reaparece desplazada
+    BringSelectedIntoView(barScroll, tabs.indexOf(current), 52)
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
         Surface(
             shape = RoundedCornerShape(28.dp), tonalElevation = 6.dp, shadowElevation = 6.dp,
             color = MaterialTheme.colorScheme.surfaceColorAtElevation(6.dp)
         ) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 6.dp),
+            Row(Modifier.horizontalScroll(barScroll).padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEach { t ->
                     val sel = current == t
@@ -220,6 +234,29 @@ private fun ModernBar(tabs: List<NavTab>, current: NavTab, names: Map<String, St
     }
 }
 
+/** Reproductor como pantalla superpuesta: se abre sobre lo que estés viendo y al cerrarlo la música sigue. */
+object PlayerUi { var open by mutableStateOf(false) }
+
+/** Abre el reproductor según el ajuste (pestaña o superpuesto). */
+fun openPlayer() { if (App.settings.playerMode == "tab") Nav.goTo("player") else PlayerUi.open = true }
+
+@Composable
+private fun BoxScope.PlayerOverlay() {
+    if (App.settings.playerMode == "tab") { if (PlayerUi.open) PlayerUi.open = false; return }
+    BackHandler(enabled = PlayerUi.open) { PlayerUi.open = false }
+    AnimatedVisibility(
+        PlayerUi.open, Modifier.fillMaxSize(),
+        enter = slideInVertically(tween(animMs(260))) { it }, exit = slideOutVertically(tween(animMs(220))) { it }
+    ) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            PlayerTab()
+            IconButton(onClick = { PlayerUi.open = false }, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(4.dp)) {
+                Icon(Icons.Default.KeyboardArrowDown, "Cerrar el reproductor")
+            }
+        }
+    }
+}
+
 @Composable
 fun AppRoot() {
     val s = App.settings
@@ -228,7 +265,7 @@ fun AppRoot() {
     val keysNow by rememberUpdatedState(keys)
 
     // UNA sola fuente de verdad: la CLAVE de la pestaña pedida. Todo lo demás (índice, página, indicador) se deriva de ella.
-    var wanted by rememberSaveable { mutableStateOf(s.startTab) }
+    var wanted by rememberSaveable { mutableStateOf(startKeyFor(s.startMode, s.startTab, s.lastTab)) }
     val currentKey = resolveTabKey(keys, wanted, s.startTab)
     val index = tabIndexOf(keys, currentKey)
     val current = tabs[index]
@@ -284,9 +321,12 @@ fun AppRoot() {
         }
     }
 
-    BackHandler(enabled = current.key != s.startTab && keys.contains(s.startTab)) {
-        tabs.firstOrNull { it.key == s.startTab }?.let { go(it, false) }
+    val backKey = if (s.startMode == "home") "home" else s.startTab
+    BackHandler(enabled = !PlayerUi.open && current.key != backKey && keys.contains(backKey)) {
+        tabs.firstOrNull { it.key == backKey }?.let { go(it, false) }
     }
+    LaunchedEffect(current.key) { s.lastTab = current.key }
+    var askStart by remember { mutableStateOf(s.startMode == "ask") }
 
     val swipeOk = s.swipeTabs && !(current == NavTab.SEARCH && UiState.searchMode == 1)
 
@@ -298,7 +338,7 @@ fun AppRoot() {
         Box(Modifier.fillMaxSize()) {
             Scaffold(bottomBar = {
                 Column {
-                    if (PlayerController.hasItem && current != NavTab.PLAYER) MiniPlayer { Nav.goTo("player") }
+                    if (PlayerController.hasItem && current != NavTab.PLAYER) MiniPlayer { openPlayer() }
                     TabBar(tabs, shown) { t ->
                         if (current == t) { if (s.tabTapReset) scope.launch { reselect(t) } } else go(t, true)
                     }
@@ -324,6 +364,34 @@ fun AppRoot() {
             }
 
             video?.let { VideoPlayerScreen(it) { video = null } }
+            PlayerOverlay()
+            DeleteFileHost()
+            UpdateHost()
+            OnboardingHost()
+            if (askStart) AlertDialog(
+                onDismissRequest = { s.startMode = "tab"; askStart = false },
+                title = { Text("¿Con qué pantalla querés abrir la app?") },
+                text = { Text("Lo podés cambiar después en Ajustes → Navegación.") },
+                confirmButton = {
+                    Column(horizontalAlignment = Alignment.End) {
+                        TextButton(onClick = { s.startMode = "home"; askStart = false }) { Text("Inicio") }
+                        TextButton(onClick = { s.startMode = "last"; askStart = false }) { Text("La última que use") }
+                        TextButton(onClick = { s.startMode = "tab"; askStart = false }) { Text("Siempre la misma (${s.startTab})") }
+                    }
+                }
+            )
+            LaunchedEffect(Unit) { Library.cleanTrash() }
+            // Permiso de notificaciones: recién cuando algo empieza a sonar (y no mientras se muestra el asistente)
+            LaunchedEffect(PlayerController.isPlaying, OnboardingUi.open) {
+                if (PlayerController.isPlaying && !OnboardingUi.open) com.bibliotecayt.MainActivity.instance?.askNotificationsOnce()
+            }
+            // Actualizaciones: comprobar lo pendiente (sin red) y consultar GitHub en segundo plano, sin frenar el arranque
+            LaunchedEffect(Unit) {
+                com.bibliotecayt.download.AppUpdater.onLaunch()
+                if (s.appUpdateAuto) { kotlinx.coroutines.delay(6_000); com.bibliotecayt.download.AppUpdater.check(force = false) }
+            }
+            val likesReady by Store.playlistSongs.collectAsState()
+            LaunchedEffect(likesReady.isNotEmpty()) { if (likesReady.isNotEmpty()) SavedAlbums.migrateOnce() }
             if (sheetUrl != null) key(sheetUrl) { DownloadSheet(sheetUrl) { Shared.url = null } }
             com.bibliotecayt.data.FroomNav.pending?.let { id -> key(id) { FroomDialog(com.bibliotecayt.data.FroomPeriod.of(id)) { com.bibliotecayt.data.FroomNav.pending = null } } }
         }

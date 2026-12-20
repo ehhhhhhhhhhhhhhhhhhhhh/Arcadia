@@ -40,11 +40,11 @@ private const val DAY_MS = 24L * 3600_000L
 private fun fromHistory(p: Played): LibSong =
     LibSong(p.videoId, p.title, p.artist, p.album, p.thumb?.takeIf { it.isNotBlank() }, p.durationSec, null, 0L)
 
-fun recentlyAdded(lib: List<LibSong>, limit: Int = 300): List<LibSong> =
+fun recentlyAdded(lib: List<LibSong>, limit: Int = Int.MAX_VALUE): List<LibSong> =
     lib.sortedByDescending { it.addedAt }.take(limit)
 
 /** Lo último que escuchaste, esté o no en tu biblioteca. */
-fun recentlyPlayed(lib: List<LibSong>, played: Collection<Played>, limit: Int = 300): List<LibSong> {
+fun recentlyPlayed(lib: List<LibSong>, played: Collection<Played>, limit: Int = Int.MAX_VALUE): List<LibSong> {
     val byVid = lib.associateBy { it.videoId }
     return played.filter { it.lastAt > 0 }.sortedByDescending { it.lastAt }.take(limit)
         .map { p -> byVid[p.videoId] ?: fromHistory(p) }
@@ -58,7 +58,7 @@ fun unplayed(lib: List<LibSong>, played: Map<String, Played>): List<LibSong> =
  * Más reproducidas. "Siempre" usa el contador acumulado de cada canción; semana y mes cuentan las
  * reproducciones registradas en ese período (play_log).
  */
-fun mostPlayed(period: Period, lib: List<LibSong>, played: Collection<Played>, log: List<PlayLog>, now: Long, limit: Int = 200): List<Ranked> {
+fun mostPlayed(period: Period, lib: List<LibSong>, played: Collection<Played>, log: List<PlayLog>, now: Long, limit: Int = Int.MAX_VALUE): List<Ranked> {
     val byVid = lib.associateBy { it.videoId }
     if (period == Period.ALL) {
         return played.filter { it.plays > 0 }

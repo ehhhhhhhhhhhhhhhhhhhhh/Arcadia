@@ -93,9 +93,10 @@ fun orderResults(query: String, songs: List<Remote>, albumTracks: List<Remote>?,
                 .thenByDescending { total(it) }.thenBy { it.index }
         )
         .map { it.value }
-    if (albumTracks.isNullOrEmpty()) return ranked.distinctBy { it.id }
+    // la misma grabación subida por canales distintos se muestra una vez; las versiones reales (en vivo, remix…) se conservan
+    if (albumTracks.isNullOrEmpty()) return dedupeRecordings(ranked)
     val ids = albumTracks.map { it.id }.toSet()
-    return (albumTracks + ranked.filter { it.id !in ids }).distinctBy { it.id }
+    return albumTracks.distinctBy { it.id } + dedupeRecordings(ranked.filter { it.id !in ids })
 }
 
 /** Álbumes que vale la pena mostrar como tarjeta compacta: el que coincide con lo buscado y hasta 2 parecidos. */

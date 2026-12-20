@@ -1,0 +1,106 @@
+name: Publicar versión
+
+# Publica una versión para los usuarios. Se dispara al subir una etiqueta «v<versionName>» (ej. v6.2).
+# Una etiqueta con guion (v6.3-beta.1) se publica como PRE-LANZAMIENTO: la app no la ofrece nunca.
+# Falla (y no publica nada) si: la etiqueta no coincide con version.properties, el versionCode no es mayor que el
+# publicado, faltan las claves de firma, las pruebas fallan, el APK no es válido o la firma no es la esperada.
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Leer versión y comprobar la etiqueta
+        id: ver
+        run: |
+          VN=$(grep '^versionName=' version.properties | cut -d= -f2 | tr -d '\r ')
+          VC=$(grep '^versionCode=' version.properties | cut -d= -f2 | tr -d '\r ')
+          TAG="${GITHUB_REF_NAME}"
+          [ "$TAG" = "v$VN" ] || { echo "::error::La etiqueta $TAG no coincide con versionName=$VN de version.properties"; exit 1; }
+          case "$VC" in ''|*[!0-9]*) echo "::error::versionCode inválido: $VC"; exit 1;; esac
+          PRE=false; case "$VN" in *-*) PRE=true;; esac
+          echo "vn=$VN" >> "$GITHUB_OUTPUT"; echo "vc=$VC" >> "$GITHUB_OUTPUT"; echo "pre=$PRE" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::Ya existe un lanzamiento $TAG. No se sobrescribe: subí versionCode/versionName y usá otra etiqueta."; exit 1; fi
+
+      - name: El versionCode debe superar al ya publicado
+        if: steps.ver.outputs.pre == 'false'
+        run: |
+          PREV=$(curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/update.json" 2>/dev/null | python3 -c 'import sys,json; print(json.load(sys.stdin).get("versionCode",0))' 2>/dev/null || echo 0)
+          echo "versionCode publicado: $PREV — nuevo: ${{ steps.ver.outputs.vc }}"
+          [ "${{ steps.ver.outputs.vc }}" -gt "$PREV" ] || { echo "::error::versionCode ${{ steps.ver.outputs.vc }} no es mayor que el publicado ($PREV)"; exit 1; }
+
+      - name: Claves de firma (GitHub Secrets)
+        run: |
+          for v in ARCADIA_KEYSTORE_BASE64 ARCADIA_KEYSTORE_PASSWORD ARCADIA_KEY_ALIAS ARCADIA_KEY_PASSWORD; do
+            [ -n "${!v}" ] || { echo "::error::Falta el secreto $v. Sin la MISMA clave de las instalaciones existentes, Android no actualiza encima. Ver docs/ACTUALIZACIONES.md (sección «Firma»)."; exit 1; }
+          done
+          echo "$ARCADIA_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/arcadia.jks"
+          echo "ARCADIA_KEYSTORE_FILE=$RUNNER_TEMP/arcadia.jks" >> "$GITHUB_ENV"
+        env:
+          ARCADIA_KEYSTORE_BASE64: ${{ secrets.ARCADIA_KEYSTORE_BASE64 }}
+          ARCADIA_KEYSTORE_PASSWORD: ${{ secrets.ARCADIA_KEYSTORE_PASSWORD }}
+          ARCADIA_KEY_ALIAS: ${{ secrets.ARCADIA_KEY_ALIAS }}
+          ARCADIA_KEY_PASSWORD: ${{ secrets.ARCADIA_KEY_PASSWORD }}
+
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Plataforma del SDK de Android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.9 }
+
+      - name: Pruebas unitarias (si fallan, no se publica)
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Compilar release firmado
+        run: gradle assembleRelease --no-daemon --stacktrace -PupdateRepo=${GITHUB_REPOSITORY}
+        env:
+          ARCADIA_KEYSTORE_PASSWORD: ${{ secrets.ARCADIA_KEYSTORE_PASSWORD }}
+          ARCADIA_KEY_ALIAS: ${{ secrets.ARCADIA_KEY_ALIAS }}
+          ARCADIA_KEY_PASSWORD: ${{ secrets.ARCADIA_KEY_PASSWORD }}
+
+      - name: Verificar el APK (paquete, versión, firma)
+        run: |
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n1)
+          [ -s "$APK" ] || { echo "::error::No se generó el APK"; exit 1; }
+          cp "$APK" "Arcadia-${{ steps.ver.outputs.vn }}.apk"
+          APK="Arcadia-${{ steps.ver.outputs.vn }}.apk"
+          [ "$(stat -c%s "$APK")" -gt 1000000 ] || { echo "::error::APK demasiado chico"; exit 1; }
+          "$BT/aapt2" dump badging "$APK" | head -n1 | tee badging.txt
+          grep -q "name='com.bibliotecayt'" badging.txt || { echo "::error::El paquete no es com.bibliotecayt"; exit 1; }
+          grep -q "versionCode='${{ steps.ver.outputs.vc }}'" badging.txt || { echo "::error::El versionCode del APK no coincide"; exit 1; }
+          "$BT/apksigner" verify --print-certs "$APK" | tee certs.txt
+          FP=$(grep -i "certificate SHA-256 digest" certs.txt | head -n1 | awk '{print $NF}')
+          echo "Huella SHA-256 del certificado de firma: $FP"
+          # La huella DEBE coincidir con la de las instalaciones existentes (variable ARCADIA_CERT_SHA256 del repositorio).
+          # Es obligatoria: sin ella no hay forma de saber que Android va a aceptar la actualización encima.
+          [ -n "$EXPECTED" ] || { echo "::error::Falta la variable ARCADIA_CERT_SHA256 (Settings > Secrets and variables > Actions > Variables). Es la huella SHA-256 del certificado con el que están firmadas las instalaciones actuales. Ver docs/ACTUALIZACIONES.md."; exit 1; }
+          [ "$FP" = "$(echo "$EXPECTED" | tr -d ': ' | tr 'A-F' 'a-f')" ] || { echo "::error::La firma del APK ($FP) no es la esperada. No se publica: Android no actualizaría encima de las instalaciones actuales."; exit 1; }
+        env:
+          EXPECTED: ${{ vars.ARCADIA_CERT_SHA256 }}
+
+      - name: Notas y manifiesto update.json
+        run: |
+          if [ -s RELEASE_NOTES.md ]; then cp RELEASE_NOTES.md notes.md; else git log -n 15 --pretty='- %s' > notes.md; fi
+          python3 scripts/make_update_json.py --apk "Arcadia-${{ steps.ver.outputs.vn }}.apk" \
+            --version-code ${{ steps.ver.outputs.vc }} --version-name "${{ steps.ver.outputs.vn }}" \
+            --repo "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" --notes-file notes.md
+          cat update.json
+
+      - name: Publicar en GitHub Releases
+        run: |
+          FLAGS="--latest"; [ "${{ steps.ver.outputs.pre }}" = "true" ] && FLAGS="--prerelease"
+          gh release create "$GITHUB_REF_NAME" "Arcadia-${{ steps.ver.outputs.vn }}.apk" "Arcadia-${{ steps.ver.outputs.vn }}.apk.sha256" update.json \
+            --title "Arcadia ${{ steps.ver.outputs.vn }}" --notes-file notes.md $FLAGS

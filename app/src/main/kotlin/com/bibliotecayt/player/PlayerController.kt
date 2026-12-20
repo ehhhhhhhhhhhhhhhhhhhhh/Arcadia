@@ -89,7 +89,11 @@ object PlayerController {
             if (sleepEnd && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) { c.pause(); sleepEnd = false }
             pendingWarm = true
             preloadTones(c)
-            mediaItem.mediaMetadata.let { m -> com.bibliotecayt.data.AlbumAuto.onPlay(m.albumTitle?.toString(), m.artist?.toString().orEmpty()) }
+            mediaItem.mediaMetadata.let { m ->
+                com.bibliotecayt.data.LyricsAuto.request(mediaItem.mediaId, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), m.albumTitle?.toString(), 0L)
+                com.bibliotecayt.data.AlbumAuto.onPlay(m.albumTitle?.toString(), m.artist?.toString().orEmpty())
+                com.bibliotecayt.data.SavedAlbums.trigger(com.bibliotecayt.data.SaveTrigger.SONG_PLAYED, m.albumTitle?.toString(), m.artist?.toString().orEmpty(), m.artworkUri?.toString())
+            }
         }
     }
 
@@ -366,6 +370,17 @@ object PlayerController {
     fun queue(): List<MediaItem> {
         val c = controller ?: return emptyList()
         return (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+    }
+
+    fun shuffleNow(): Boolean = controller?.shuffleModeEnabled ?: false
+    fun repeatNow(): Int = controller?.repeatMode ?: Player.REPEAT_MODE_OFF
+
+    /** Carga una cola guardada como la cola real (canción, posición y repetición como estaban). */
+    fun loadSaved(list: List<Remote>, index: Int, posMs: Long, repeat: Int) {
+        if (list.isEmpty()) return
+        playRemote(list, index.coerceIn(0, list.lastIndex), false, single = false)
+        ctl { it.repeatMode = repeat }
+        if (posMs > 3_000L) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ controller?.seekTo(posMs) }, 700)
     }
 
     fun skipTo(i: Int) = ctl { it.seekToDefaultPosition(i); it.play() }

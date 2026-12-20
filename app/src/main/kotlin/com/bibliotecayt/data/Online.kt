@@ -271,8 +271,10 @@ object Reco {
         fun ok(r: Remote) = allowed(r) && passesNovelty(novelty, r.id in knownSongs, r.artist.lowercase() in knownArtists)
         fun isKnown(r: Remote) = r.artist.lowercase() in knownArtists
 
+        val followedRefs = Catalog.followedKeys.value
+        val favRefs = FavArtists.all.value.keys
         val artistPlays = seeds.filter { it.artist.isNotBlank() }.groupBy { it.artist }
-            .map { (a, l) -> a to l.sumOf { it.plays.coerceAtLeast(1) } }
+            .map { (a, l) -> a to (l.sumOf { it.plays.coerceAtLeast(1) } + artistBoost(norm(a), followedRefs, favRefs)) }
             .sortedByDescending { it.second }.take(plan.artistPool)
         val picked = pickArtists(artistPlays, st.recoCount.coerceIn(1, 5), plan.pick, rnd)
         val seedOf = picked.associateWith { a -> seeds.filter { it.artist == a }.maxByOrNull { it.plays }!! }
