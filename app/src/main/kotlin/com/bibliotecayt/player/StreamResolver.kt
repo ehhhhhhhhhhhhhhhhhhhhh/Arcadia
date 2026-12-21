@@ -27,6 +27,7 @@ import java.net.URL
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Future
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -168,13 +169,13 @@ object StreamResolver : ResolvingDataSource.Resolver {
         val deadline = t0 + ResolvePlan.DEADLINE_MS
         var next = 0; var running = 0; var lastErr: Exception? = null
         fun startStep(step: com.bibliotecayt.data.PlanStep) {
-            futures.add(ecs.submit<Pair<String, Long>> {
+            futures.add(ecs.submit(Callable<Pair<String, Long>> {
                 when (step.strategy) {
                     Strategy.VR -> timed(Strategy.VR) { probed(Strategy.VR, InnerTube.audioUrlVr(id, q)) }
                     Strategy.EMBED -> timed(Strategy.EMBED) { probed(Strategy.EMBED, InnerTube.audioUrlEmbed(id, q)) }
                     Strategy.YTDLP -> timed(Strategy.YTDLP) { viaYtDlp(id, q, ytPid) }
                 }
-            })
+            }))
             running++
         }
         try {
