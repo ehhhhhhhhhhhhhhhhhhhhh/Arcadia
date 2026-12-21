@@ -81,7 +81,7 @@ object AppUpdater {
                 .map { certHash(it.toByteArray()) }.toSet()
         } else {
             val pi = pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNATURES)
-            pi.signatures.map { certHash(it.toByteArray()) }.toSet()
+            pi.signatures.orEmpty().map { certHash(it.toByteArray()) }.toSet()
         }
     }.getOrDefault(emptySet())
 
@@ -99,7 +99,7 @@ object AppUpdater {
             ApkMeta(pi.packageName, pi.longVersionCode, cur, hist)
         } else {
             val pi = pm.getPackageArchiveInfo(f.path, PackageManager.GET_SIGNATURES) ?: return@runCatching null
-            ApkMeta(pi.packageName, pi.versionCode.toLong(), pi.signatures.map { certHash(it.toByteArray()) }.toSet(), emptySet())
+            ApkMeta(pi.packageName, pi.versionCode.toLong(), pi.signatures.orEmpty().map { certHash(it.toByteArray()) }.toSet(), emptySet())
         }
     }.getOrNull()
 
