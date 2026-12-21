@@ -27,27 +27,6 @@ import kotlinx.coroutines.withContext
  * coincidir con data/SettingsIndex.kt (lo comprueba SettingsIndexTest).
  */
 
-/** Si una función grande está apagada, deja un acceso directo al interruptor (que vive en "Funciones de Arcadia"). */
-@Composable
-fun FeatureHint(on: Boolean, what: String, page: String) {
-    if (!on) SRow("Todavía apagado: $what", "Se enciende en Funciones de Arcadia. Tocá para ir.", Icons.Default.Info,
-        onClick = { UiState.settingsPage = page })
-}
-
-// ---------------------------------------------------------------- Funciones de Arcadia
-@Composable
-fun FeaturesPage() {
-    val s = App.settings
-    SectionTitle("Funciones nuevas")
-    Note("Lo nuevo que agrega pantallas o conexiones se enciende acá, una por una. Las correcciones y optimizaciones (navegación sin saltos, cola, ahorro de datos) están siempre activas.")
-    SToggle("Perfiles completos de artistas", "Foto, biografía y discografía al tocar un artista (usa internet)", s.artistProfiles) { s.artistProfiles = it }
-    SToggle("Índice A–Z", "Barra para saltar por letra en listas largas ordenadas de A a Z", s.azIndex) { s.azIndex = it }
-    SToggle("Completar álbumes solos", "Al guardar una canción con álbum, completa el resto del álbum (usa internet)", s.albumAutoComplete) { s.albumAutoComplete = it }
-    SToggle("También al reproducir una canción", "Si la canción que suena tiene álbum, se completa también (necesita \"Completar álbumes solos\")", s.albumAutoPlay) { s.albumAutoPlay = it }
-    SToggle("Radios inteligentes", "Radios desde una canción, un álbum o un artista; si se apaga, se ocultan los botones", s.radioEnabled) { s.radioEnabled = it }
-    Note("Las funciones que usan internet también respetan tu modo de consumo y las reglas de Privacidad y conexiones.")
-}
-
 // ---------------------------------------------------------------- Álbumes
 @Composable
 fun AlbumsPage() {
@@ -75,7 +54,8 @@ fun AlbumsPage() {
         Note("Para ordenar los álbumes a mano: pestaña Álbumes → botón de orden → \"Ordenar a mano…\".")
     }
     SectionTitle("Álbumes completos")
-    FeatureHint(s.albumAutoComplete, "completar álbumes solos", "features")
+    SToggle("Completar álbumes solos", "Al guardar una canción con álbum, completa el resto del álbum (usa internet)", s.albumAutoComplete) { s.albumAutoComplete = it }
+    SToggle("También al reproducir una canción", "Si la canción que suena tiene álbum, se completa también (necesita \"Completar álbumes solos\")", s.albumAutoPlay) { s.albumAutoPlay = it }
     SChoice("Qué canciones mostrar en el álbum", listOf(
         "Solo las que tengo guardadas" to "saved", "El álbum completo (con las que me faltan)" to "all", "Solo las que tienen ♥" to "favs"), s.albumSongsMode) { s.albumSongsMode = it }
     SToggle("Botón Completar álbum", "Muestra el botón dentro del álbum", s.albumCompleteBtn) { s.albumCompleteBtn = it }
@@ -87,12 +67,12 @@ fun AlbumsPage() {
 fun ArtistsPage() {
     val s = App.settings
     SectionTitle("Artistas")
-    FeatureHint(s.artistProfiles, "los perfiles de artistas", "features")
+    SToggle("Perfiles completos de artistas", "Foto, biografía y discografía al tocar un artista (usa internet)", s.artistProfiles) { s.artistProfiles = it }
     SChoice("Qué artistas mostrar", listOf("Todos juntos (biblioteca y seguidos)" to "all", "Solo los que sigo" to "followed", "Los que sigo primero y aparte los demás" to "both"), s.artistMode) { s.artistMode = it }
     if (!s.artistProfiles) Note("Con los perfiles apagados la lista muestra siempre todos los artistas de tu biblioteca.")
     SChoice("Orden de los artistas", listOf("Por nombre" to 0, "Por cantidad de canciones" to 1), s.artistSort) { s.artistSort = it }
     SectionTitle("Radios")
-    FeatureHint(s.radioEnabled, "las radios inteligentes", "features")
+    SToggle("Radios inteligentes", "Radios desde una canción, un álbum o un artista; si se apaga, se ocultan los botones", s.radioEnabled) { s.radioEnabled = it }
     SChoice("Tipo de radio predeterminado", RadioMode.all.map { (Radios.modeLabel(it) + " — " + Radios.modeHint(it)) to it }, RadioMode.valid(s.radioMode)) { s.radioMode = it }
     SToggle("Radios con filtros de coherencia", "Evita karaokes, versiones repetidas y que un solo artista llene la lista", s.radioSmart) { s.radioSmart = it }
     Note("Al iniciar una radio también podés elegir otro tipo: mantené apretado el botón de radio o usá \"Elegir tipo de radio\" en el menú ⋮.")

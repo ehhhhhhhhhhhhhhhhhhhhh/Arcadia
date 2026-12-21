@@ -81,7 +81,6 @@ class AppSettings(ctx: Context) {
     var showDownloadBadge by Pref(sp, "dlbadge", true)    // check azul en lo descargado
     var tapCheckDeletes by Pref(sp, "chk_del", true)      // tocar el check azul ofrece eliminar el archivo descargado
     var showAlbumCount by Pref(sp, "albcount", false)
-    var songSort by Pref(sp, "songsort", 0)               // (v4) sin uso: ahora se usa sortKey
     var albumSort by Pref(sp, "albsort", 0)               // 0 nombre, 1 artista, 2 recientes
     var sortKey by Pref(sp, "sortkey", "artist")           // orden de la biblioteca: title | artist | album | added | duration | plays | last | year | size | random
     var sortAsc by Pref(sp, "sortasc", true)
@@ -89,7 +88,6 @@ class AppSettings(ctx: Context) {
     var rowYear by Pref(sp, "ryear", false)               // año en las filas
     var artistSort by Pref(sp, "artsort", 0)              // 0 nombre, 1 cantidad de canciones
     var longPress by Pref(sp, "longpress", "select")        // menu | select
-    var confirmDelete by Pref(sp, "confirmdel", true)
 
     // ---- Me gusta (♥) ----
     var heartAction by Pref(sp, "heartact", "like")       // like | pick | download | ask
@@ -103,7 +101,6 @@ class AppSettings(ctx: Context) {
 
     // ---- Reproductor y audio ----
     var playerArt by Pref(sp, "part", "large")
-    var playerBg by Pref(sp, "pbg", "cover")              // cover (color de la portada) | theme
     var playerShowLyrics by Pref(sp, "plyrics", true)     // tarjeta de letra abajo del reproductor
     var lyricsSize by Pref(sp, "lysize", 25)              // sp
     var lyricsSynced by Pref(sp, "lysync", true)          // resaltar la línea que suena si hay letra sincronizada
@@ -205,7 +202,6 @@ class AppSettings(ctx: Context) {
     var navDesign by Pref(sp, "navdesign", "classic")       // compact | classic | modern
     var tabNames by Pref(sp, "tabnames", "")                // "clave=Nombre;clave=Nombre"
     var animScale by Pref(sp, "animscale", 70)              // 0 = sin animaciones; 50 muy rápidas; 70 rápidas; 100 normales; 140 lentas
-    var newFeaturesAsked by Pref(sp, "newfeat", false)      // ya se ofreció activar lo nuevo
 
     // ---- Reproductor ----
     var playerBgMode by Pref(sp, "pbgmode", if (sp.getString("pbg", "cover") == "theme") "off" else "smooth")
@@ -249,10 +245,6 @@ class AppSettings(ctx: Context) {
     var dlBackoff by Pref(sp, "dlbackoff", true)            // esperas progresivas entre reintentos
 
     // ---- Copias y almacenamiento ----
-    var autoBackup by Pref(sp, "autobackup", false)
-    var autoBackupDir by Pref(sp, "autobackupdir", "")
-    var autoBackupDays by Pref(sp, "autobackupdays", 7)
-    var lastBackupMs by Pref(sp, "lastbackup", "0")
 
     // ---- Privacidad ----
     var logHistory by Pref(sp, "loghistory", true)          // registrar reproducciones (estadísticas y Froom)
@@ -266,5 +258,4 @@ class AppSettings(ctx: Context) {
     var froomOffered by Pref(sp, "froomoffered", 0)         // clave del último resumen avisado (ver froomOffer)
 
     // ---- Widgets ----
-    var widgetRefreshProgress by Pref(sp, "widgetprog", false)
 }

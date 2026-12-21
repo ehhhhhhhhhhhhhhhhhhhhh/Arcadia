@@ -127,8 +127,8 @@ object InnerTube {
     private fun player(id: String, embed: Boolean = false, f: NetFeature = NetFeature.STREAM): JSONObject {
         val body = JSONObject().put("context", if (embed) embedCtx() else vrCtx()).put("videoId", id)
             .put("contentCheckOk", true).put("racyCheckOk", true)
-        // Para reproducir se falla rápido (4 s / 7 s) y se pasa a la vía siguiente: esperar 20 s a una vía caída hacía que la canción "tardara una eternidad".
-        val (cm, rm) = if (f == NetFeature.STREAM) 4000 to 7000 else 8000 to 12000
+        // Con la carrera escalonada una vía lenta ya no frena a las demás, así que cada una puede esperar lo suficiente para no fallar en redes flojas.
+        val (cm, rm) = if (f == NetFeature.STREAM) 8000 to 12000 else 8000 to 12000
         val j = if (embed) post("www.youtube.com", "player", body, UA_WEB, "85", "2.0", f, cm, rm)
                 else post("www.youtube.com", "player", body, UA_VR, "28", VR_VER, f, cm, rm)
         val st = j.optJSONObject("playabilityStatus")?.optString("status")

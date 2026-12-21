@@ -65,6 +65,26 @@ class ResolveLogicTest {
         assertFalse(ResolvePlan.shouldProbe(h, Strategy.YTDLP))
     }
 
+    @Test fun avoidedStrategyGoesLastButStaysAvailable() {
+        val p = ResolvePlan.plan(StrategyHealth(), now, true, setOf(Strategy.VR))
+        assertEquals(Strategy.EMBED, p[0].strategy); assertEquals(0L, p[0].delayMs)
+        assertEquals(Strategy.VR, p.last().strategy)
+        val only = ResolvePlan.plan(StrategyHealth(), now, false, setOf(Strategy.VR, Strategy.EMBED))
+        assertEquals(2, only.size); assertEquals(0L, only[0].delayMs)      // nunca se queda sin vías
+        assertEquals(listOf(Strategy.VR, Strategy.EMBED, Strategy.YTDLP), ResolvePlan.plan(StrategyHealth(), now, true, emptySet()).map { it.strategy })
+    }
+
+    @Test fun probeVerdicts() {
+        assertEquals(ProbeVerdict.GOOD, probeVerdict(206, "audio/mp4", false))
+        assertEquals(ProbeVerdict.BAD, probeVerdict(403, "text/html", false))
+        assertEquals(ProbeVerdict.BAD, probeVerdict(404, null, false))
+        assertEquals(ProbeVerdict.INCONCLUSIVE, probeVerdict(null, null, true))      // tiempo agotado
+        assertEquals(ProbeVerdict.INCONCLUSIVE, probeVerdict(429, null, false))
+        assertEquals(ProbeVerdict.INCONCLUSIVE, probeVerdict(503, null, false))
+        assertEquals(ProbeVerdict.BAD, probeVerdict(null, null, false))              // sin respuesta y sin timeout: error de red
+        assertEquals(ProbeVerdict.BAD, probeVerdict(200, "text/html", false))
+    }
+
     @Test fun aliveCheck() {
         assertTrue(urlLooksAlive(206, "audio/mp4"))
         assertTrue(urlLooksAlive(200, "audio/webm"))

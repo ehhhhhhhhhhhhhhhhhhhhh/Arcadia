@@ -6,7 +6,9 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.ResolvingDataSource
 import com.bibliotecayt.App
 import com.bibliotecayt.data.InnerTube
+import com.bibliotecayt.data.ProbeVerdict
 import com.bibliotecayt.data.ResolvePlan
+import com.bibliotecayt.data.probeVerdict
 import com.bibliotecayt.data.ResolveStats
 import com.bibliotecayt.data.Strategy
 import com.bibliotecayt.data.StrategyHealth
@@ -27,7 +29,6 @@ import java.net.URL
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Future
-import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -45,11 +46,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 object StreamResolver : ResolvingDataSource.Resolver {
     private val cache = ConcurrentHashMap<String, Pair<String, Long>>()
     private val savedAt = ConcurrentHashMap<String, Long>()
+    private val sourceOf = ConcurrentHashMap<String, Strategy>()           // qué vía dio la URL guardada de cada «id#calidad»
+    private val avoid = ConcurrentHashMap<String, MutableSet<Strategy>>()    // vías que dieron una URL mala para esa canción
     private val locks = ConcurrentHashMap<String, Any>()
     private val ytDlpOnly = ConcurrentHashMap.newKeySet<String>()
     private val resolving = ConcurrentHashMap.newKeySet<String>()
     private val health = StrategyHealth()
-    private const val YTDLP_TIMEOUT_S = 25L
+    private const val YTDLP_TIMEOUT_S = 32L
     private val watch = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "resolver-watch").apply { isDaemon = true } }
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "resolver").apply { isDaemon = true } }
     private val fast = ThreadLocal<Boolean>()
@@ -72,13 +75,15 @@ object StreamResolver : ResolvingDataSource.Resolver {
 
     /** La URL guardada falló (venció o está atada a otra red): se descarta; en el reintento se usa otra vía. */
     fun invalidate(id: String, useYtDlp: Boolean) {
+        // la vía que dio la URL mala se prueba AL FINAL en el reintento: repetirla primero devolvía la misma URL mala
+        cache.keys.filter { it.substringBefore('#') == id }.forEach { k -> sourceOf.remove(k)?.let { avoid.getOrPut(id) { java.util.concurrent.ConcurrentHashMap.newKeySet() }.add(it) } }
         cache.keys.removeAll { it.substringBefore('#') == id }
         persist()
         if (useYtDlp) ytDlpOnly.add(id)
     }
 
     /** El cambio de red (Wi-Fi ↔ datos) invalida las URL, que van atadas a la IP. */
-    fun onNetworkChanged() { cache.clear(); savedAt.clear(); persist() }
+    fun onNetworkChanged() { cache.clear(); savedAt.clear(); sourceOf.clear(); avoid.clear(); persist() }
 
     /**
      * Resuelve la URL en segundo plano, sin bloquear a nadie: cuando el reproductor la pide ya está lista (o espera a esta misma
@@ -136,16 +141,20 @@ object StreamResolver : ResolvingDataSource.Resolver {
         else {
             resolving.add(id)
             try {
-                resolve(id, q, fallbackYtDlp).also { prune(); cache[key] = it; savedAt[key] = System.currentTimeMillis(); persist() }.first
+                resolve(id, q, fallbackYtDlp).also { (strategy, r) ->
+                    prune(); cache[key] = r; savedAt[key] = System.currentTimeMillis(); sourceOf[key] = strategy
+                    if (strategy != Strategy.YTDLP) avoid.remove(id)
+                    persist()
+                }.second.first
             } finally { resolving.remove(id) }
         }
     }
 
-    private fun resolve(id: String, q: String, fallbackYtDlp: Boolean): Pair<String, Long> {
+    private fun resolve(id: String, q: String, fallbackYtDlp: Boolean): Pair<Strategy, Pair<String, Long>> {
         if (!Security.isVideoId(id)) throw IOException("Identificador de video inválido")
         // el reintento pidió yt-dlp (las vías rápidas ya dieron una URL que no sirvió): va directo
-        if (fallbackYtDlp && ytDlpOnly.remove(id)) return timed(Strategy.YTDLP) { viaYtDlp(id, q, "res-$id-${System.nanoTime()}") }
-        return race(id, q, ResolvePlan.plan(health, SystemClock.elapsedRealtime(), fallbackYtDlp))
+        if (fallbackYtDlp && ytDlpOnly.remove(id)) return Strategy.YTDLP to timed(Strategy.YTDLP) { viaYtDlp(id, q, "res-$id-${System.nanoTime()}") }
+        return race(id, q, ResolvePlan.plan(health, SystemClock.elapsedRealtime(), fallbackYtDlp, avoid[id]?.toSet() ?: emptySet()))
     }
 
     private inline fun <T> timed(s: Strategy, block: () -> T): T {
@@ -161,21 +170,21 @@ object StreamResolver : ResolvingDataSource.Resolver {
     }
 
     /** Vías en carrera escalonada: gana la primera que entrega una URL que responde; las demás se cancelan. */
-    private fun race(id: String, q: String, steps: List<com.bibliotecayt.data.PlanStep>): Pair<String, Long> {
-        val ecs = ExecutorCompletionService<Pair<String, Long>>(pool)
-        val futures = ArrayList<Future<Pair<String, Long>>>()
+    private fun race(id: String, q: String, steps: List<com.bibliotecayt.data.PlanStep>): Pair<Strategy, Pair<String, Long>> {
+        val ecs = ExecutorCompletionService<Pair<Strategy, Pair<String, Long>>>(pool)
+        val futures = ArrayList<Future<Pair<Strategy, Pair<String, Long>>>>()
         val ytPid = "res-$id-${System.nanoTime()}"
         val t0 = SystemClock.elapsedRealtime()
         val deadline = t0 + ResolvePlan.DEADLINE_MS
         var next = 0; var running = 0; var lastErr: Exception? = null
         fun startStep(step: com.bibliotecayt.data.PlanStep) {
-            futures.add(ecs.submit(Callable<Pair<String, Long>> {
-                when (step.strategy) {
+            futures.add(ecs.submit<Pair<Strategy, Pair<String, Long>>> {
+                step.strategy to when (step.strategy) {
                     Strategy.VR -> timed(Strategy.VR) { probed(Strategy.VR, InnerTube.audioUrlVr(id, q)) }
                     Strategy.EMBED -> timed(Strategy.EMBED) { probed(Strategy.EMBED, InnerTube.audioUrlEmbed(id, q)) }
                     Strategy.YTDLP -> timed(Strategy.YTDLP) { viaYtDlp(id, q, ytPid) }
                 }
-            }))
+            })
             running++
         }
         try {
@@ -206,10 +215,14 @@ object StreamResolver : ResolvingDataSource.Resolver {
         if (!ResolvePlan.shouldProbe(health, s)) return r
         val c = URL(r.first).openConnection() as HttpURLConnection
         try {
-            c.connectTimeout = 3500; c.readTimeout = 3500; c.instanceFollowRedirects = true
+            c.connectTimeout = 6000; c.readTimeout = 6000; c.instanceFollowRedirects = true
             c.setRequestProperty("Range", "bytes=0-1"); c.setRequestProperty("User-Agent", InnerTube.UA_VR)
-            val code = c.responseCode
-            if (!urlLooksAlive(code, c.contentType)) throw IOException("La URL de audio respondió HTTP $code")
+            var code: Int? = null; var timedOut = false
+            try { code = c.responseCode } catch (e: java.net.SocketTimeoutException) { timedOut = true } catch (e: java.io.InterruptedIOException) { timedOut = true }
+            when (probeVerdict(code, if (code != null) c.contentType else null, timedOut)) {
+                ProbeVerdict.BAD -> throw IOException(if (code != null) "La URL de audio respondió HTTP $code" else "No se pudo comprobar la URL de audio")
+                else -> {}   // GOOD o INCONCLUSIVE (red lenta / servidor ocupado): se entrega y decide el reproductor
+            }
         } finally { runCatching { c.disconnect() } }
         return r
     }

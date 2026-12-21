@@ -3,13 +3,12 @@ package com.bibliotecayt.data
 /** Ajustes que se restablecen con "Restablecer esta categoría" (generado a partir de cada página de Ajustes; los que aparecen en más de una página no se incluyen). */
 object SettingsPageKeys {
     val MAP: Map<String, List<String>> = mapOf(
-        "features" to listOf("albplay"),
         "look" to listOf("accent", "radius", "density", "fscale", "theme"),
         "nav" to listOf("animscale", "hiddentabs", "libstart2", "navdesign", "navlabels", "navstyle", "openplayer", "playermode", "startmode", "start", "swipetabs", "tabnames", "taborder2", "tabreset"),
         "gestures" to listOf("hapticoff", "hapticon", "hapticstr", "swipeon", "swipeleft", "swiperight"),
-        "lib" to listOf("azletters", "azrail", "azstyle", "longpress", "sortasc", "sortkey", "sortsym"),
-        "albums" to listOf("acols", "albbtn", "albfilter", "albsave", "albsongs", "albsort", "cratio", "albcount", "cartist", "ctitle", "singles"),
-        "artists" to listOf("artmode", "artsort", "radiomode", "radiosmart"),
+        "lib" to listOf("azindex", "azletters", "azrail", "azstyle", "longpress", "sortasc", "sortkey", "sortsym"),
+        "albums" to listOf("albauto", "albplay", "acols", "albbtn", "albfilter", "albsave", "albsongs", "albsort", "cratio", "albcount", "cartist", "ctitle", "singles"),
+        "artists" to listOf("artprof", "radioon", "artmode", "artsort", "radiomode", "radiosmart"),
         "songs" to listOf("covautob", "dfields", "impmark", "menuhidden", "menuorder", "npfx", "pinfo", "ralbum", "rdur", "rgenre", "rquality", "rthumbs", "rtrack", "ryear"),
         "lists" to listOf("hidsys", "mppref", "recentlim"),
         "likes" to listOf("autodl", "heartact", "dlbadge", "chk_del"),

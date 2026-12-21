@@ -8,7 +8,7 @@ plugins {
 }
 
 // Versión y repositorio de actualizaciones: un solo archivo (version.properties) en la raíz del proyecto
-val versionProps = Properties().apply { rootProject.file("version.properties").inputStream().use { stream -> this.load(stream) } }
+val versionProps = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
 val appVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: versionProps.getProperty("versionCode").trim().toInt()
 val appVersionName = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() } ?: versionProps.getProperty("versionName").trim()
 val appUpdateRepo = (project.findProperty("updateRepo") as String?)?.takeIf { it.isNotBlank() } ?: versionProps.getProperty("updateRepo", "").trim()

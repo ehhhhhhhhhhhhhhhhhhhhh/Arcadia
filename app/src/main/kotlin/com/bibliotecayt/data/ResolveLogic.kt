@@ -34,17 +34,20 @@ class StrategyHealth {
 object ResolvePlan {
     const val SECOND_AFTER_MS = 1_500L
     const val YTDLP_AFTER_MS = 4_000L
-    const val DEADLINE_MS = 22_000L
+    const val DEADLINE_MS = 38_000L      // yt-dlp en frío puede tardar 15-25 s: mejor esperar que fallar
 
     /**
      * Orden y retardos de las vías. Las que están "caídas" (interruptor abierto) van al final y con más retardo: siguen
      * existiendo como último recurso y para detectar que se recuperaron, pero ya no frenan cada canción.
      * [ytdlpAllowed] = false para la precarga: yt-dlp es lento y pesado y no se lanza a ciegas.
      */
-    fun plan(h: StrategyHealth, now: Long, ytdlpAllowed: Boolean): List<PlanStep> {
+    fun plan(h: StrategyHealth, now: Long, ytdlpAllowed: Boolean, avoid: Set<Strategy> = emptySet()): List<PlanStep> {
         val all = if (ytdlpAllowed) listOf(Strategy.VR, Strategy.EMBED, Strategy.YTDLP) else listOf(Strategy.VR, Strategy.EMBED)
-        val healthy = all.filter { !h.tripped(it, now) }
-        val down = all.filter { h.tripped(it, now) }
+        // «avoid» = la vía que acaba de dar una URL que NO sirvió para esta canción: se intenta al final, no primero otra vez.
+        // Si solo quedara esa vía, se usa igual (no se deja la canción sin intentos).
+        val skip = avoid.filter { it in all }.toSet()
+        val healthy = all.filter { !h.tripped(it, now) && it !in skip }
+        val down = all.filter { h.tripped(it, now) || it in skip }
         val ordered = healthy + down
         val out = ArrayList<PlanStep>()
         var delay = 0L
@@ -63,6 +66,18 @@ object ResolvePlan {
 
     /** ¿Vale la pena comprobar la URL antes de entregarla? Con 5 aciertos seguidos de esa vía deja de hacerse (ahorra ~0,2 s). */
     fun shouldProbe(h: StrategyHealth, s: Strategy): Boolean = s != Strategy.YTDLP && h.okStreak(s) < 5
+}
+
+/**
+ * ¿Qué hacer con el resultado de la comprobación de la URL? Solo una respuesta HTTP clara de error la descarta; un tiempo de
+ * espera agotado NO es prueba de que la URL esté mal (red lenta): se entrega igual y decide el reproductor.
+ */
+enum class ProbeVerdict { GOOD, BAD, INCONCLUSIVE }
+fun probeVerdict(code: Int?, contentType: String?, timedOut: Boolean): ProbeVerdict = when {
+    code == null -> if (timedOut) ProbeVerdict.INCONCLUSIVE else ProbeVerdict.BAD
+    urlLooksAlive(code, contentType) -> ProbeVerdict.GOOD
+    code == 429 || code >= 500 -> ProbeVerdict.INCONCLUSIVE      // el servidor está ocupado: no significa que la URL esté vencida
+    else -> ProbeVerdict.BAD
 }
 
 /** Resultado de la petición mínima (Range 0-1) a la URL de audio. */

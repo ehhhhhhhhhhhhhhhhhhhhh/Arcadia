@@ -108,8 +108,9 @@ class PlaybackService : MediaSessionService() {
         val stream = MediaCache.streamFactory()
         val router = DataSource.Factory { RouterDataSource(stream.createDataSource(), local.createDataSource()) }
 
-        // Buffers chicos para arrancar rápido: empieza a sonar con ~0,5 s cargado (antes esperaba bastante más)
-        val load = DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 500, 1_500).build()
+        // Prioridad: que no se corte. Empieza a sonar con ~1,5 s cargado y, si se vacía el buffer, espera ~4 s antes de seguir
+        // (los datos que se bajan son los mismos; solo cambia cuánto se acumula antes de arrancar y después de un corte).
+        val load = DefaultLoadControl.Builder().setBufferDurationsMs(25_000, 60_000, 1_500, 4_000).build()
 
         player = ExoPlayer.Builder(this)
             .setLoadControl(load)

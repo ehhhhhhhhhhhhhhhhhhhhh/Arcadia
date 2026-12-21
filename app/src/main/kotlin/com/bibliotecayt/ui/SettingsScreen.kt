@@ -138,7 +138,7 @@ fun Page(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() 
 
 // ---------------- pantalla principal de ajustes ----------------
 private val PAGE_ICONS: Map<String, ImageVector> = mapOf(
-    "features" to Icons.Default.AutoAwesome, "look" to Icons.Default.Palette, "nav" to Icons.Default.Tab,
+    "look" to Icons.Default.Palette, "nav" to Icons.Default.Tab,
     "gestures" to Icons.Default.Vibration, "names" to Icons.Default.Edit, "froom" to Icons.Default.AutoAwesome,
     "lib" to Icons.Default.LibraryMusic, "albums" to Icons.Default.Album, "artists" to Icons.Default.Radio,
     "songs" to Icons.Default.MusicNote, "lists" to Icons.Default.QueueMusic, "likes" to Icons.Default.Favorite,
@@ -167,7 +167,6 @@ fun SettingsScreen() {
     } else {
         Page(settingsPageTitle(page), { UiState.settingsPage = "" }) {
             when (page) {
-                "features" -> FeaturesPage()
                 "look" -> LookPage()
                 "nav" -> NavPage()
                 "gestures" -> GesturesPage()
@@ -355,7 +354,7 @@ private fun LibPage() {
     Note("También podés cambiar el orden desde el botón ⇅ de la pestaña Biblioteca. Qué datos se ven en cada fila: Canciones: filas, datos y menú.")
     SChoice("Al mantener apretada una canción", listOf("Abrir el menú" to "menu", "Empezar a seleccionar" to "select"), s.longPress) { s.longPress = it }
     SectionTitle("Índice A–Z")
-    FeatureHint(s.azIndex, "el índice A–Z", "features")
+    SToggle("Índice A–Z", "Barra para saltar por letra en listas largas ordenadas de A a Z", s.azIndex) { s.azIndex = it }
     SChoice("Estilo del índice", listOf("Columna de letras" to "rail", "Rueda (se agranda cerca de la letra)" to "wheel", "Burbuja (sin columna)" to "bubble"), s.azStyle) { s.azStyle = it }
     SToggle("Mostrar el indicador lateral", "Las letras a un costado de la lista", s.azRail) { s.azRail = it }
     SToggle("Mostrar la letra grande al arrastrar", null, s.azLetters) { s.azLetters = it }
@@ -484,7 +483,7 @@ private fun StreamPage() {
     SChoice("Botón rápido en cada resultado", listOf("A continuación" to "next", "A la cola" to "queue", "Ninguno" to "none"), s.searchRowAction) { s.searchRowAction = it }
     SToggle("Esconder el teclado al reproducir", "Así ves la lista y el mini reproductor completos", s.searchCloseKb) { s.searchCloseKb = it }
     SectionTitle("Caché de audio")
-    SChoice("Tamaño máximo", listOf("64 MB" to 64, "128 MB" to 128, "256 MB (recomendado)" to 256, "512 MB" to 512, "1 GB" to 1024, "2 GB" to 2048), s.cacheMb) { s.cacheMb = it }
+    SChoice("Tamaño máximo", listOf("64 MB" to 64, "128 MB" to 128, "256 MB (recomendado)" to 256, "512 MB" to 512, "1 GB" to 1024, "2 GB" to 2048), s.cacheMb, hint = "El nuevo tamaño se aplica la próxima vez que abras Arcadia") { s.cacheMb = it }
     SRow("En uso", fmtSize(used) + " de " + s.cacheMb + " MB")
     Note("Lo que ya escuchaste vuelve a sonar sin internet y sin esperar. Cuando se llena se borra lo más viejo. El nuevo tamaño se aplica al reiniciar la app.")
     SRow("Borrar caché de audio", null, Icons.Default.Delete, onClick = {
@@ -588,6 +587,15 @@ private fun MaintPage() {
         }
     }
 
+    if (msg.isNotEmpty()) Note(msg)
+    UpdateSettingsSection()
+    SectionTitle("Copia de seguridad")
+    SRow("Exportar", "Ajustes, playlists (con sus canciones de la nube) e historial; no incluye los audios", Icons.Default.Upload,
+        onClick = { exportLauncher.launch(backupFileName(System.currentTimeMillis())) })
+    SRow("Restaurar", "Desde un archivo exportado", Icons.Default.Download, onClick = { restoreLauncher.launch(arrayOf("application/json", "*/*")) })
+    SectionTitle("Importar")
+    SRow("Importar listas de Spotify", "Desde un archivo CSV/JSON exportado o un enlace público; revisás lo dudoso antes de crear la lista", Icons.Default.Download, onClick = { spotifyImport = true })
+    if (spotifyImport) SpotifyImportScreen { spotifyImport = false }
     SectionTitle("Espacio")
     SRow("Música y videos descargados", fmtSize(used))
     SRow("Borrar archivos temporales", "Restos de descargas interrumpidas", Icons.Default.Delete, onClick = {
@@ -608,14 +616,6 @@ private fun MaintPage() {
         confirmButton = { TextButton(onClick = { restoreDb = false; if (DbSafety.restoreLatest(ctx)) { toast("Listo, abrí Arcadia de nuevo"); android.os.Process.killProcess(android.os.Process.myPid()) } else toast("No se pudo restaurar") }) { Text("Volver") } },
         dismissButton = { TextButton(onClick = { restoreDb = false }) { Text("Cancelar") } }
     )
-    SectionTitle("Importar")
-    SRow("Importar listas de Spotify", "Desde un archivo CSV/JSON exportado o un enlace público; revisás lo dudoso antes de crear la lista", Icons.Default.Download, onClick = { spotifyImport = true })
-    if (spotifyImport) SpotifyImportScreen { spotifyImport = false }
-    SectionTitle("Copia de seguridad")
-    SRow("Exportar", "Ajustes, playlists (con sus canciones de la nube) e historial; no incluye los audios", Icons.Default.Upload,
-        onClick = { exportLauncher.launch(backupFileName(System.currentTimeMillis())) })
-    SRow("Restaurar", "Desde un archivo exportado", Icons.Default.Download, onClick = { restoreLauncher.launch(arrayOf("application/json", "*/*")) })
-    if (msg.isNotEmpty()) Note(msg)
     SectionTitle("Reproducción guardada")
     SRow("Olvidar cola y posición guardadas", "La próxima vez la app arranca sin nada sonando", Icons.Default.Delete, onClick = { com.bibliotecayt.player.PlayState.clear(); toast("Listo") })
     SectionTitle("Diagnóstico de reproducción")
@@ -650,9 +650,6 @@ private fun MaintPage() {
             }
         )
     }
-    SectionTitle("Ayuda")
-    SRow("Ver introducción", "Repasá cómo funciona Arcadia en unos pasos", Icons.Default.Info, onClick = { OnboardingUi.start() })
-    UpdateSettingsSection()
     SectionTitle("Motor de descarga (yt-dlp)")
     SRow("Versión", ver)
     SRow("Estado", YtDlpUpdater.statusLine())
@@ -676,6 +673,8 @@ private fun MaintPage() {
     })
     Note("La firma GPG del proyecto no se verifica (la app no incluye esa herramienta); la huella SHA-256 protege de archivos corruptos o alterados en el camino.")
     EggRow()
+    SectionTitle("Ayuda")
+    SRow("Ver introducción", "Repasá cómo funciona Arcadia en unos pasos", Icons.Default.Info, onClick = { OnboardingUi.start() })
 }
 
 /** Sección de Ajustes → Mantenimiento. */

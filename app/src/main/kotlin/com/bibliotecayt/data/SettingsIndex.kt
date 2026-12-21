@@ -26,22 +26,21 @@ data class SettingEntry(
 data class SettingHit(val entry: SettingEntry, val score: Double)
 
 object SettingsGroups {
-    const val ARCADIA = "Arcadia"
-    const val LOOK = "Apariencia y navegación"
-    const val MUSIC = "Música y biblioteca"
-    const val PLAY = "Reproducción"
-    const val DATA = "Datos, batería y descargas"
-    const val SAFE = "Privacidad, archivos y seguridad"
-    val order = listOf(ARCADIA, LOOK, MUSIC, PLAY, DATA, SAFE)
+    const val LOOK = "Apariencia"
+    const val MUSIC = "Mi música"
+    const val PLAY = "Reproducción y audio"
+    const val DISCOVER = "Descubrir"
+    const val DATA = "Datos y descargas"
+    const val SAFE = "Privacidad y sistema"
+    val order = listOf(LOOK, MUSIC, PLAY, DISCOVER, DATA, SAFE)
 }
 
 val SETTINGS_PAGES: List<SettingsPageInfo> = listOf(
-    SettingsPageInfo("features", "Funciones de Arcadia", "Prendé o apagá lo nuevo, una por una", SettingsGroups.ARCADIA),
-    SettingsPageInfo("froom", "Arcadia Froom", "Tus resúmenes como historias, video, avisos y tus datos", SettingsGroups.ARCADIA),
     SettingsPageInfo("look", "Apariencia", "Tema, color, texto y esquinas", SettingsGroups.LOOK),
     SettingsPageInfo("nav", "Navegación", "Barra inferior, pestañas y animaciones", SettingsGroups.LOOK),
     SettingsPageInfo("gestures", "Gestos y vibración", "Deslizar canciones y respuesta háptica", SettingsGroups.LOOK),
     SettingsPageInfo("names", "Nombres", "Cambiá cómo se llaman lista, Favoritas y más", SettingsGroups.LOOK),
+    SettingsPageInfo("widgets", "Widgets", "Cuatro modelos, color, esquinas, texto y transparencia", SettingsGroups.LOOK),
     SettingsPageInfo("lib", "Biblioteca", "Orden, índice A–Z e importar carpetas", SettingsGroups.MUSIC),
     SettingsPageInfo("albums", "Álbumes", "Cuadrícula, orden y álbumes completos", SettingsGroups.MUSIC),
     SettingsPageInfo("artists", "Artistas y radios", "Lista de artistas y radios inteligentes", SettingsGroups.MUSIC),
@@ -49,17 +48,17 @@ val SETTINGS_PAGES: List<SettingsPageInfo> = listOf(
     SettingsPageInfo("lists", "Listas del sistema", "Más reproducidas, recientes y favoritas", SettingsGroups.MUSIC),
     SettingsPageInfo("likes", "Me gusta y descargadas", "Botón ♥, Favoritas y check azul", SettingsGroups.MUSIC),
     SettingsPageInfo("meta", "Datos de las canciones", "Completar álbum, año y más", SettingsGroups.MUSIC),
-    SettingsPageInfo("lyrics", "Letras", "Buscar letras y cómo se ven", SettingsGroups.MUSIC),
     SettingsPageInfo("player", "Reproductor", "Fondo, carátula, botones y mini reproductor", SettingsGroups.PLAY),
-    SettingsPageInfo("queue", "Cola y audio", "Cola infinita, límite y audio", SettingsGroups.PLAY),
-    SettingsPageInfo("stream", "Streaming y caché", "Escuchar en la nube y ahorrar datos", SettingsGroups.PLAY),
-    SettingsPageInfo("reco", "Recomendaciones", "Mixes, radios y \"no me gusta\"", SettingsGroups.PLAY),
+    SettingsPageInfo("lyrics", "Letras", "Buscar letras y cómo se ven", SettingsGroups.PLAY),
+    SettingsPageInfo("queue", "Cola y errores", "Cola infinita, audio con otras apps y qué hacer si una canción falla", SettingsGroups.PLAY),
+    SettingsPageInfo("stream", "Audio en la nube y caché", "Calidad, precarga, caché y reproducir desde la búsqueda", SettingsGroups.PLAY),
+    SettingsPageInfo("bg", "Notificación y segundo plano", "Controles, batería y cierre", SettingsGroups.PLAY),
+    SettingsPageInfo("reco", "Recomendaciones", "Mixes, radios y \"no me gusta\"", SettingsGroups.DISCOVER),
+    SettingsPageInfo("froom", "Arcadia Froom", "Tus resúmenes como historias, video, avisos y tus datos", SettingsGroups.DISCOVER),
     SettingsPageInfo("power", "Ahorro de datos y batería", "Modos de consumo, reglas por función y gasto real", SettingsGroups.DATA),
     SettingsPageInfo("dl", "Descargas", "Calidad, carpeta, red y validación", SettingsGroups.DATA),
-    SettingsPageInfo("bg", "Notificación y segundo plano", "Controles, batería y cierre", SettingsGroups.DATA),
-    SettingsPageInfo("widgets", "Widgets", "Cuatro modelos, color, esquinas, texto y transparencia", SettingsGroups.DATA),
     SettingsPageInfo("privacy", "Privacidad y conexiones", "Qué se envía, a quién y para qué", SettingsGroups.SAFE),
-    SettingsPageInfo("maint", "Mantenimiento", "Espacio, motor de descarga y copia de seguridad", SettingsGroups.SAFE)
+    SettingsPageInfo("maint", "Copia, actualizaciones y mantenimiento", "Actualizar Arcadia, copia de seguridad, espacio y diagnóstico", SettingsGroups.SAFE)
 )
 
 fun settingsPageTitle(key: String): String = SETTINGS_PAGES.firstOrNull { it.key == key }?.title ?: "Ajustes"
@@ -70,7 +69,7 @@ private fun e(page: String, section: String, title: String, summary: String = ""
 private const val NET_KW = "wifi wi-fi datos moviles internet red conexion permitir bloquear apagar regla megas plan"
 
 val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
-    // ---- Funciones de Arcadia
+    // ---- (las funciones nuevas viven ahora cada una en su página)
     // ---- Arcadia Froom
     add(e("froom", "Ver mi resumen", "Abrir Arcadia Froom", "Semana, mes, año o siempre, como historias", "froom resumen wrapped historias estadisticas año mes semana compartir video ver"))
     add(e("froom", "Cómo se ve", "Pasar las historias solas", "Cada una dura unos segundos; mantené apretado para pausar", "autoplay automatico pasar historias segundos pausa tocar"))
@@ -80,10 +79,10 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("froom", "Mis datos", "Registrar mis reproducciones", "Con fecha, para estadísticas y Froom", "historial registro reproducciones guardar fecha privacidad apagar"))
     add(e("froom", "Mis datos", "Exportar mi historial", "Un archivo CSV con fecha, canción y artista", "exportar historial csv descargar datos copia reproducciones"))
     add(e("froom", "Mis datos", "Borrar el historial de Froom", "Se borra el registro con fecha", "borrar eliminar historial froom estadisticas privacidad cero"))
-    add(e("features", "Funciones nuevas", "Perfiles completos de artistas", "Foto, biografía y discografía al tocar un artista (usa internet)", "artista cantante bio discografia foto perfil seguir"))
-    add(e("features", "Funciones nuevas", "Índice A–Z", "Barra para saltar por letra en listas largas", "abecedario letras saltar rapido indice rueda"))
-    add(e("features", "Funciones nuevas", "Completar álbumes solos", "Al guardar una canción con álbum, completa el resto del álbum", "disco completar automatico album pistas"))
-    add(e("features", "Funciones nuevas", "También al reproducir una canción", "Completa el álbum de lo que suena", "disco completar automatico album reproducir sonando cada cancion"))
+    add(e("artists", "Artistas", "Perfiles completos de artistas", "Foto, biografía y discografía al tocar un artista (usa internet)", "artista cantante bio discografia foto perfil seguir"))
+    add(e("lib", "Índice A–Z", "Índice A–Z", "Barra para saltar por letra en listas largas", "abecedario letras saltar rapido indice rueda"))
+    add(e("albums", "Álbumes completos", "Completar álbumes solos", "Al guardar una canción con álbum, completa el resto del álbum", "disco completar automatico album pistas"))
+    add(e("albums", "Álbumes completos", "También al reproducir una canción", "Completa el álbum de lo que suena", "disco completar automatico album reproducir sonando cada cancion"))
     add(e("gestures", "Deslizar una canción", "Deslizar canciones", "Cada lado hace lo que elijas", "gesto gestos deslizar swipe arrastrar fila cancion costado accion"))
     add(e("gestures", "Deslizar una canción", "Deslizar hacia la derecha", "Qué hace deslizar hacia la derecha", "gesto deslizar derecha swipe cola siguiente playlist quitar lista favorito descargar"))
     add(e("gestures", "Deslizar una canción", "Deslizar hacia la izquierda", "Qué hace deslizar hacia la izquierda", "gesto deslizar izquierda swipe cola siguiente playlist quitar lista favorito descargar"))
@@ -108,7 +107,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("names", "Nombres de la app", "Radio", "Cambiá cómo se llama", "nombre renombrar cambiar vocabulario playlist lista favoritas me gusta biblioteca cola tema disco", dynamic = true))
     add(e("names", "Nombres de la app", "Descarga", "Cambiá cómo se llama", "nombre renombrar cambiar vocabulario playlist lista favoritas me gusta biblioteca cola tema disco", dynamic = true))
     add(e("names", "Nombres de la app", "Arcadia Froom", "Cambiá cómo se llama", "nombre renombrar cambiar vocabulario playlist lista favoritas me gusta biblioteca cola tema disco", dynamic = true))
-    add(e("features", "Funciones nuevas", "Radios inteligentes", "Radios desde una canción, un álbum o un artista", "radio similares mix descubrir estacion"))
+    add(e("artists", "Radios", "Radios inteligentes", "Radios desde una canción, un álbum o un artista", "radio similares mix descubrir estacion"))
 
     // ---- Apariencia
     add(e("look", "Colores y texto", "Tema", "Claro, oscuro o negro AMOLED", "oscuro claro noche amoled negro modo sistema automatico dark"))

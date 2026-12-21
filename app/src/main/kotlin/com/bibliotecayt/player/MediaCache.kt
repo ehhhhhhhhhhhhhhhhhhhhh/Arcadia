@@ -68,7 +68,7 @@ object MediaCache {
     fun streamFactory(module: String = "stream"): CacheDataSource.Factory {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(InnerTube.UA_VR).setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(5000).setReadTimeoutMs(8000)
+            .setConnectTimeoutMs(10_000).setReadTimeoutMs(15_000)
             .setTransferListener(MeterListener(module))
         return CacheDataSource.Factory()
             .setCache(cache)

@@ -1,3 +1,20 @@
+# Arcadia 6.3
+
+## Audio: primero que cargue, después que sea rápido
+- La vía que dio una URL que NO sirvió ya no se repite primero en el reintento: se prueba al final (antes devolvía la misma URL mala y la canción fallaba otra vez).
+- La comprobación de la URL ya no descarta una URL buena por un tiempo de espera o un servidor ocupado (solo por un error HTTP claro: 403/404…).
+- Más margen de red: 8 s/12 s por consulta, 10 s/15 s en el reproductor, hasta 38 s en total antes de rendirse (yt-dlp en frío puede tardar 15–25 s).
+- Buffer más prudente: empieza con ~1,5 s cargado y, tras un corte, espera ~4 s. Los datos descargados son los mismos; cambia cuánto se acumula antes de arrancar.
+- Todo lo de 6.2.1 sigue (carrera escalonada, comprobación previa, interruptor por vía, caché en disco, sin yt-dlp en la precarga).
+
+## Configuración reorganizada
+- Desapareció la página «Funciones de Arcadia»: cada interruptor está ahora donde corresponde (perfiles de artistas y radios en Artistas; Índice A–Z en Biblioteca; completar álbumes en Álbumes).
+- Seis grupos: Apariencia · Mi música · Reproducción y audio · Descubrir · Datos y descargas · Privacidad y sistema. Letras, Notificación y segundo plano pasan a Reproducción; Widgets a Apariencia; Recomendaciones y Froom a Descubrir.
+- «Copia, actualizaciones y mantenimiento» ordenada: actualizar Arcadia → copia → importar → espacio → diagnóstico → yt-dlp → ayuda.
+- Auditoría de ajustes: 157 de 166 estaban conectados a código; los 9 restantes no tenían pantalla ni uso y se eliminaron. El tamaño de la caché avisa que se aplica al reabrir la app.
+- La búsqueda de ajustes y «Restablecer esta categoría» se actualizaron a la nueva estructura.
+- Corregido `app/build.gradle.kts` (`java.util.Properties` no resolvía en el script de Gradle: error de CI).
+
 # Arcadia 6.2.1
 
 ## La música se detenía sola y desaparecía hasta la notificación
