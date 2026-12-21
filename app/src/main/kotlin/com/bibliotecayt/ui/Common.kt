@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,6 +35,9 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.bibliotecayt.App
 import com.bibliotecayt.data.NetPolicy
+import com.bibliotecayt.data.PHOTO_FOCUS_Y
+import com.bibliotecayt.data.PhotoFit
+import com.bibliotecayt.data.photoFit
 import com.bibliotecayt.data.scaledMs
 import java.io.File
 
@@ -43,6 +47,23 @@ fun pathModel(p: String?): Any? = p?.let { File(it) }
 fun Cover(model: Any?, modifier: Modifier = Modifier, radius: Dp = App.settings.cornerRadius.dp) {
     AsyncImage(
         model = model, contentDescription = null, contentScale = ContentScale.Crop,
+        modifier = modifier.clip(RoundedCornerShape(radius)).background(MaterialTheme.colorScheme.surfaceVariant)
+    )
+}
+
+/**
+ * Foto de una PERSONA (artista) en círculo o miniatura: no corta la cabeza (anclada arriba) y, si la foto es muy ancha
+ * o muy alta, la muestra completa. Nunca deforma. Ver data/PhotoFrame.kt.
+ */
+@Composable
+fun PersonPhoto(model: Any?, modifier: Modifier = Modifier, radius: Dp = 500.dp) {
+    var aspect by remember(model) { mutableFloatStateOf(1f) }
+    val fit = photoFit(aspect)
+    AsyncImage(
+        model = model, contentDescription = null,
+        contentScale = if (fit == PhotoFit.FIT) ContentScale.Fit else ContentScale.Crop,
+        alignment = androidx.compose.ui.BiasAlignment(0f, if (fit == PhotoFit.FIT) 0f else PHOTO_FOCUS_Y),
+        onSuccess = { st -> val w = st.painter.intrinsicSize.width; val h = st.painter.intrinsicSize.height; if (w > 0f && h > 0f && !w.isInfinite() && !h.isInfinite()) aspect = w / h },
         modifier = modifier.clip(RoundedCornerShape(radius)).background(MaterialTheme.colorScheme.surfaceVariant)
     )
 }

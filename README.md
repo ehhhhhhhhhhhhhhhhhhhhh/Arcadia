@@ -1,4 +1,4 @@
-# Arcadia (Android) — v6.0
+# Arcadia (Android) — v6.2.1
 
 Reproductor y biblioteca musical para Android (Kotlin + Jetpack Compose), evolución de **Biblioteca YT**. Escuchás en la nube, descargás, y manejás tu biblioteca con álbumes completos, artistas, radios, importación desde Spotify, resumen anual (Arcadia Froom) y widgets, con prioridad en **ahorrar datos y batería**.
 
@@ -8,7 +8,8 @@ Reproductor y biblioteca musical para Android (Kotlin + Jetpack Compose), evoluc
 1. Android Studio (Ladybug o más nuevo), JDK 17. File > Open > carpeta `BibliotecaYT` y esperar el Gradle Sync.
 2. Probar con la variante **release** (Build Variants > release); la debug es mucho más lenta.
 3. Windows: no pongas el proyecto dentro de OneDrive (da "Unable to delete directory"). Usá por ejemplo `C:\Proyectos\BibliotecaYT`.
-4. Pruebas (273, de la lógica pura): en el panel Gradle de Android Studio, Tasks > verification > `testDebugUnitTest`.
+4. Pruebas (391, de la lógica pura): en el panel Gradle de Android Studio, Tasks > verification > `testDebugUnitTest`.
+5. Versión y repositorio de actualizaciones: `version.properties`. Publicación y firma: `docs/ACTUALIZACIONES.md` (**leé primero la sección de la clave de firma**).
 
 > Esta versión **no pudo compilarse ni probarse en un dispositivo** donde se desarrolló (sin Android SDK). Si el primer *Sync/Build* marca un error, `docs/PROGRESO.md` lista los archivos con más riesgo.
 

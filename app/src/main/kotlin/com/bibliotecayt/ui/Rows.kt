@@ -37,9 +37,19 @@ fun DownloadBadge(vid: String) {
     val saved by Saved.ids.collectAsState()
     val active by DownloadManager.activeIds.collectAsState()
     when {
-        vid in saved -> Icon(Icons.Default.CheckCircle, "Descargada", Modifier.size(16.dp), tint = DownloadBlue)
+        vid in saved -> TappableCheck(vid)
         vid in active -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
     }
+}
+
+/** El check azul: al tocarlo pregunta si querés eliminar el archivo descargado (la canción sigue en tu biblioteca). */
+@Composable
+private fun TappableCheck(vid: String) {
+    val on = App.settings.tapCheckDeletes
+    Box(
+        Modifier.size(24.dp).let { if (on) it.clickable { DeleteFileUi.ask(vid) } else it },
+        contentAlignment = Alignment.Center
+    ) { Icon(Icons.Default.CheckCircle, if (on) "Descargada. Tocá para eliminar el archivo" else "Descargada", Modifier.size(16.dp), tint = DownloadBlue) }
 }
 
 /** Versión liviana para filas de listas largas: no observa nada, recibe los datos ya calculados. */
@@ -47,7 +57,7 @@ fun DownloadBadge(vid: String) {
 private fun BadgeFor(s: LibSong, active: Set<String>) {
     if (!App.settings.showDownloadBadge) return
     when {
-        s.downloaded -> Icon(Icons.Default.CheckCircle, "Descargada", Modifier.size(16.dp), tint = DownloadBlue)
+        s.downloaded -> TappableCheck(s.videoId)
         s.videoId in active -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
     }
 }

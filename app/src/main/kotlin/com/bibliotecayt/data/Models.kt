@@ -46,7 +46,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET year = :y WHERE id = :id") suspend fun setYear(id: Long, y: Int)
 
     // ---- listas de reproducción ----
-    @Query("SELECT * FROM playlists ORDER BY sortPos ASC, createdAt DESC") fun playlists(): Flow<List<Playlist>>
+    // id -100 = lista interna y oculta de canciones sin archivo (KEPT_ID): no se muestra entre las listas del usuario
+    @Query("SELECT * FROM playlists WHERE id != -100 ORDER BY sortPos ASC, createdAt DESC") fun playlists(): Flow<List<Playlist>>
+    @Query("SELECT COUNT(*) FROM playlist_songs WHERE videoId = :vid") suspend fun listCountOf(vid: String): Int
     @Insert suspend fun insertPlaylist(p: Playlist): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertPlaylistIgnore(p: Playlist): Long
     @Query("UPDATE playlists SET name = :name WHERE id = :id") suspend fun renamePlaylist(id: Long, name: String)
@@ -113,6 +115,7 @@ interface TrackDao {
     @Query("SELECT * FROM album_cache WHERE ref = :ref") suspend fun albumCache(ref: String): AlbumCache?
     @Query("SELECT * FROM album_cache WHERE browseId = :id LIMIT 1") suspend fun albumCacheById(id: String): AlbumCache?
     @Query("SELECT * FROM album_cache") suspend fun albumCacheAll(): List<AlbumCache>
+    @Query("SELECT ref, browseId FROM album_cache") fun albumLinksFlow(): Flow<List<AlbumLink>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putAlbumCache(a: AlbumCache)
     /** Actualiza todas las copias de un álbum (la propia y los vínculos con el nombre de tu biblioteca). */
     @Query("UPDATE album_cache SET year = :year, thumb = :thumb, json = :json, updatedAt = :t WHERE browseId = :id")

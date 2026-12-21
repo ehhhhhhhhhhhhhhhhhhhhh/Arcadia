@@ -125,7 +125,9 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("nav", "Pestañas (ordenar y ocultar)", "Ordenar, ocultar y renombrar pestañas", "Subir, bajar, ocultar y cambiar el nombre", "orden barra inferior mostrar esconder nombre renombrar tab editar", dynamic = true))
     add(e("nav", "Comodidad", "Tocar la pestaña activa vuelve atrás o sube", "Sale del álbum, vuelve o va al principio", "tocar pestana volver atras subir inicio doble toque"))
     add(e("nav", "Comodidad", "Al tocar una canción, ir al reproductor", "O seguir donde estás con el mini reproductor", "abrir reproductor pantalla completa reproducir"))
-    add(e("nav", "Comodidad", "Pestaña al abrir la app", "Con cuál empieza", "inicio arrancar abrir pestana principal"))
+    add(e("nav", "Comodidad", "Al abrir la app", "Preguntar, pestaña fija, la última o Inicio", "inicio arrancar abrir ultima pestana preguntar"))
+    add(e("nav", "Comodidad", "Pestaña fija para abrir la app", "Con cuál empieza", "inicio arrancar abrir pestana principal"))
+    add(e("nav", "Comodidad", "Reproductor", "Pestaña, pantalla superpuesta o las dos", "reproductor superpuesto overlay mini pestana pantalla completa"))
     add(e("nav", "Comodidad", "Etiquetas de la barra inferior", "Siempre, solo la activa u ocultas", "nombres textos iconos barra"))
     add(e("nav", "Comodidad", "Sección inicial (menú tradicional)", "Listas, álbumes, artistas…", "biblioteca clasico seccion inicial"))
 
@@ -140,6 +142,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("lib", "Importar", "Importar canciones desde una carpeta", "Usar los archivos donde están o moverlos", "carpeta musica almacenamiento agregar archivos mp3 escanear"))
 
     // ---- Álbumes
+    add(e("albums", "Guardar álbumes", "Guardar álbumes automáticamente", "Al darle ♥ a una canción, al álbum, al reproducir o nunca", "guardar album automatico corazon like reproducir biblioteca"))
     add(e("albums", "Cuadrícula", "Álbumes por fila", "2 a 5 columnas", "columnas cuadricula tamano portadas grilla"))
     add(e("albums", "Cuadrícula", "Forma de la portada", "Cuadrada o rectangular", "portada caratula imagen cuadrada rectangular proporcion cover"))
     add(e("albums", "Cuadrícula", "Mostrar nombre del álbum", "Debajo de la portada", "portada titulo texto disco"))
@@ -184,6 +187,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("likes", "Botón ♥", "Descargar automáticamente lo que marco con ♥", "Además de guardarlo en Favoritas", "corazon bajar automatico favoritas offline"))
     add(e("likes", "Botón ♥", "Botón ♥ en la notificación", "Guardar en Favoritas sin abrir la app", "corazon notificacion me gusta aviso"))
     add(e("likes", "Descargadas", "Check azul en lo descargado", "En playlists y canciones", "tilde descargado offline marca azul"))
+    add(e("likes", "Descargadas", "Tocar el check azul elimina el archivo", "Pide confirmación; la canción sigue en tu biblioteca", "borrar eliminar archivo descargado check azul liberar espacio"))
 
     // ---- Datos de las canciones
     add(e("meta", "Completar datos que faltan", "Completar año y datos extra solos", "Género y año sin que lo pidas", "metadatos automatico anio genero sello etiquetas internet"))
@@ -194,7 +198,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("lyrics", "Pantalla del reproductor", "Mostrar la tarjeta de letra", "Abajo del reproductor", "lyrics letra tarjeta karaoke cancion"))
     add(e("lyrics", "Pantalla del reproductor", "Resaltar la línea que suena", "Si la letra es sincronizada", "sincronizada karaoke linea resaltar lyrics"))
     add(e("lyrics", "Pantalla del reproductor", "Tamaño de la letra", "De 12 a 30 sp", "texto fuente grande chico lyrics"))
-    add(e("lyrics", "Pantalla del reproductor", "Buscar la letra sola al abrir la tarjeta", "Usa internet (LRCLIB)", "automatica lyrics lrclib internet datos"))
+    add(e("lyrics", "Pantalla del reproductor", "Buscar la letra sola", "Al empezar cada canción, según el modo de consumo", "automatica lyrics lrclib internet datos"))
     add(e("lyrics", "Buscar todas", "Buscar la letra de todas mis canciones", "En segundo plano", "lyrics lrclib masiva todas", dynamic = true))
     add(e("lyrics", "Buscar todas", "Borrar todas las letras", "Incluye las que escribiste", "eliminar lyrics limpiar"))
 
@@ -202,6 +206,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("player", "Pantalla del reproductor", "Fondo del reproductor", "Cómo cambia el color al cambiar de canción", "color portada degradado transicion suave instantaneo fijo estatico brusco cambio fondo"))
     add(e("player", "Pantalla del reproductor", "Color de fondo", "Mezcla, tono predominante o bordes", "color fondo portada mezcla predominante dominante bordes luz degradado brillo imagen tono"))
     add(e("player", "Pantalla del reproductor", "Intensidad del brillo de los bordes", "De 30 a 100 %", "bordes luz brillo intensidad fondo portada color"))
+    add(e("player", "Pantalla del reproductor", "Botón de salida de audio", "Bluetooth, USB, TV y paneles del sistema", "dispositivo externo bluetooth chromecast tv salida parlante cast"))
     add(e("player", "Pantalla del reproductor", "Botón de descarga junto al ♥", "Flecha, rueda o check azul", "bajar descargar corazon boton"))
     add(e("player", "Pantalla del reproductor", "Recordar dónde quedé al cerrar la app", "Cola, canción, minuto, repetir y aleatorio", "reanudar continuar posicion cola guardar"))
     add(e("player", "Pantalla del reproductor", "Tamaño de la carátula", "Pequeña, media o grande", "portada caratula imagen cover grande chica"))
@@ -219,7 +224,8 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("queue", "Cola", "Tocar una canción reproduce toda la lista", "Apagado: suena solo esa canción", "lista reproducir cola toque"))
     add(e("queue", "Audio", "Pausar al desconectar auriculares", "", "auriculares cable bluetooth desconectar pausa"))
     add(e("queue", "Audio", "Pausar con llamadas y otras apps", "Respetar el foco de audio de Android", "llamada foco audio interrupciones pausa"))
-    add(e("queue", "Audio", "Omitir silencios", "Salta los silencios dentro de las canciones", "silencio saltar pausa audio"))
+    add(e("queue", "Si una canción falla", "Pasar a la siguiente si no se puede reproducir", "Apagado: se detiene y te deja elegir", "error falla saltar siguiente reintentar trabada"))
+    add(e("queue", "Si una canción falla", "Intentos antes de rendirse", "Antes de pasar a la siguiente o detenerse", "reintentos error falla trabada intentos"))
 
     // ---- Streaming y caché
     add(e("stream", "Escuchar en la nube", "Calidad con WiFi", "Mejor o baja", "streaming calidad audio wifi bitrate"))
@@ -304,12 +310,20 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
 
     // ---- Mantenimiento
     add(e("maint", "Espacio", "Limpiar espacio", "Restos, caché, portadas y archivos sueltos sin uso", "limpiar liberar espacio cache portadas huerfanos sueltos temporales almacenamiento"))
+    add(e("maint", "Espacio", "Volver a los datos previos a la última actualización", "Solo si algo se rompió al actualizar", "restaurar recuperar base datos actualizacion rota copia previa deshacer"))
+    add(e("maint", "Diagnóstico de reproducción", "Batería sin restricciones", "Si la música se corta sola con la pantalla apagada", "bateria restricciones optimizacion segundo plano se corta para sola desaparece notificacion ahorro energia"))
+    add(e("maint", "Diagnóstico de reproducción", "Ver diagnóstico", "Por qué se cerró la app, errores y velocidad de resolución", "diagnostico errores crash cierre motivo log tarda cargar canciones lentas resolucion compartir"))
     add(e("maint", "Importar", "Importar listas de Spotify", "Desde un archivo exportado o un enlace público; revisás lo dudoso", "spotify importar lista playlist csv json exportify enlace link traer migrar canciones youtube music coincidencias"))
     add(e("maint", "Espacio", "Revisar canciones repetidas", "Busca copias y te deja elegir cuáles quitar", "duplicadas repetidas copias limpiar espacio liberar mismo tema dos veces"))
     add(e("maint", "Espacio", "Borrar archivos temporales", "Restos de descargas interrumpidas", "limpiar liberar espacio temporales incompletas"))
     add(e("maint", "Copia de seguridad", "Exportar", "Ajustes, playlists e historial", "backup respaldo copia guardar exportar"))
     add(e("maint", "Copia de seguridad", "Restaurar", "Desde un archivo exportado", "backup respaldo copia importar recuperar"))
     add(e("maint", "Reproducción guardada", "Olvidar cola y posición guardadas", "", "reiniciar cola borrar posicion reanudar"))
+    add(e("maint", "Ayuda", "Ver introducción", "Repasá cómo funciona Arcadia en unos pasos", "introduccion tutorial ayuda bienvenida guia empezar como funciona"))
+    add(e("maint", "Actualizaciones de Arcadia", "Buscar avisos de versiones nuevas", "Consulta liviana en GitHub, como mucho dos veces por día", "actualizar arcadia version nueva actualizacion aviso github apk descargar"))
+    add(e("maint", "Actualizaciones de Arcadia", "Versión instalada", "Número de versión de Arcadia en este celular", "version instalada numero arcadia actual"))
+    add(e("maint", "Actualizaciones de Arcadia", "Ver la actualización disponible", "Cambios, tamaño y botón para instalar", "actualizar arcadia disponible instalar cambios novedades"))
+    add(e("maint", "Actualizaciones de Arcadia", "Buscar ahora", "Consulta si hay una versión nueva y te la ofrece", "actualizar arcadia buscar ahora version nueva comprobar"))
     add(e("maint", "Motor de descarga (yt-dlp)", "Actualizar automáticamente", "Como máximo una vez por día", "motor yt-dlp ytdlp actualizacion github"))
     add(e("maint", "Motor de descarga (yt-dlp)", "Actualizar ahora", "Probá esto si falla una descarga", "motor yt-dlp ytdlp actualizacion arreglar error descargas github", dynamic = true))
 }

@@ -55,7 +55,7 @@ fun fmtLong(sec: Long): String {
 /** Reproduce una lista de la biblioteca desde [index] (respeta "tocar reproduce toda la lista" y el aleatorio). */
 fun playList(list: List<LibSong>, index: Int, shuffle: Boolean = false) {
     PlayerController.playSongs(list, index, shuffle)
-    if (App.settings.openPlayerOnPlay) Nav.goTo("player")
+    if (App.settings.openPlayerOnPlay) openPlayer()
 }
 
 fun enqueueAll(list: List<LibSong>) { list.forEach { PlayerController.enqueue(it.toRemote()) }; toast("Agregadas a la cola") }
@@ -82,7 +82,7 @@ fun DetailHeader(
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onMenu) { Icon(Icons.Default.MoreVert, "Opciones") }
         }
-        if (round) Cover(cover, Modifier.fillMaxWidth(0.5f).aspectRatio(1f), 500.dp)
+        if (round) PersonPhoto(cover, Modifier.fillMaxWidth(0.5f).aspectRatio(1f), 500.dp)
         else Cover(cover, Modifier.fillMaxWidth(0.6f).aspectRatio(if (s.coverRatio == "r43") 4f / 3f else 1f))
         Text(title, Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp), style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -298,16 +298,21 @@ private data class AlbumEntry(val album: Album, val facts: AlbumFacts)
  * todavía no bajaste y, en "escuchados", los álbumes de los que escuchaste aunque sea una canción (también sin tenerlos).
  * Los que no tienen canciones propias se abren completos desde YouTube Music.
  */
-private fun buildAlbumEntries(lib: List<Album>, favs: List<FavAlbum>, played: Map<String, Played>, liked: Set<String>, mode: String): List<AlbumEntry> {
+private fun buildAlbumEntries(lib: List<Album>, favs: List<FavAlbum>, played: Map<String, Played>, liked: Set<String>, mode: String, links: Map<String, String>, saved: Map<String, SavedAlbum> = emptyMap()): List<AlbumEntry> {
     val favKeys = favs.map { it.ref }.toSet()
     val have = HashSet<String>()
     val out = ArrayList<AlbumEntry>()
     for (a in lib) {
         have.add(a.key)
-        out.add(AlbumEntry(a, AlbumFacts(true, a.key in favKeys, a.songs.count { it.videoId in liked }, a.songs.count { played.containsKey(it.videoId) })))
+        out.add(AlbumEntry(a, AlbumFacts(true, albumFavState(favKeys, null, setOf(a.key), links), a.songs.count { it.videoId in liked }, a.songs.count { played.containsKey(it.videoId) }, a.key in saved)))
     }
-    for (f in favs) if (have.add(f.ref)) {
+    val showOnly = favOnlyRefs(favs.map { it.ref }, lib.map { it.key }.toSet(), links).toSet()
+    for (f in favs) if (f.ref in showOnly && have.add(f.ref)) {
+        have.add(albumKeyOf(f.artist, f.name))
         out.add(AlbumEntry(Album(f.ref, f.name, f.artist, f.name, emptyList(), f.thumb, true), AlbumFacts(false, true, 0, 0)))
+    }
+    for (sv in saved.values) if (have.add(sv.key)) {          // guardados que no son de la biblioteca ni favoritos
+        out.add(AlbumEntry(Album(sv.key, sv.name, sv.artist, sv.name, emptyList(), sv.thumb, true), AlbumFacts(false, false, 0, 0, true)))
     }
     if (mode == AlbumFilter.HEARD) {
         val groups = played.values.filter { !it.album.isNullOrBlank() && it.artist.isNotBlank() }.groupBy { albumKeyOf(it.artist, it.album ?: "") }
@@ -331,6 +336,8 @@ private fun AlbumsGrid() {
     val s = App.settings
     val all by Store.albums.collectAsState()
     val favs by Catalog.favAlbums.collectAsState()
+    val links by Catalog.albumLinks.collectAsState()
+    val savedAlbums by SavedAlbums.all.collectAsState()
     val played by Store.played.collectAsState()
     val liked by Store.likedIds.collectAsState()
     var q by rememberSaveable { mutableStateOf("") }
@@ -339,10 +346,10 @@ private fun AlbumsGrid() {
     val sort = s.albumSort
     val filter = s.albumListFilter
     val manualSaved = s.albumManualOrder
-    val list by produceState(emptyList<Album>(), all, favs, played, liked, q, sort, filter, manualSaved) {
+    val list by produceState(emptyList<Album>(), all, favs, links, savedAlbums, played, liked, q, sort, filter, manualSaved) {
         if (q.isNotEmpty()) delay(150)
         value = withContext(Dispatchers.Default) {
-            val entries = buildAlbumEntries(all ?: emptyList(), favs, played, liked, filter)
+            val entries = buildAlbumEntries(all ?: emptyList(), favs, played, liked, filter, links, savedAlbums)
             val sorted = filterAlbums(entries.map { it.album }, q, sort, decodeOrder(manualSaved))
             if (filter == AlbumFilter.FAV_FIRST) {
                 val pinned = entries.filter { albumPinned(filter, it.facts) }.map { it.album.key }.toSet()
@@ -447,7 +454,10 @@ fun AlbumCard(a: Album, modifier: Modifier = Modifier) {
     val s = App.settings
     var dlg by remember { mutableIntStateOf(0) }
     Box(modifier.clip(RoundedCornerShape(10.dp)).tap({
-        if (a.songs.isEmpty()) openAlbumByName(a.name, a.artist) else Nav.openAlbum(a.key)
+        if (a.songs.isEmpty()) {
+            val b = browseIdOfRef(a.key)           // favorito de una edición concreta: se abre esa edición, no "la que se llame igual"
+            if (b != null) Nav.openRemoteAlbum(b) else openAlbumByName(a.name, a.artist)
+        } else Nav.openAlbum(a.key)
     }, { if (a.songs.isNotEmpty()) dlg = 1 })) {
         Column(Modifier.padding(4.dp)) {
             Box {
@@ -546,23 +556,24 @@ private fun ArtistsList() {
     val s = App.settings
     val all by Store.artists.collectAsState()
     val followed by Catalog.followed.collectAsState()
+    val favs by FavArtists.all.collectAsState()
     var q by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     val sort = s.artistSort
     // los modos (solo seguidos / todos / ambos separados) dependen de los perfiles de artista
     val mode = if (s.artistProfiles) s.artistMode else "all"
-    val view by produceState(ArtistView(emptyList(), emptyList()), all, followed, q, sort, mode) {
+    val view by produceState(ArtistView(emptyList(), emptyList()), all, followed, favs, q, sort, mode) {
         if (q.isNotEmpty()) delay(150)
         value = withContext(Dispatchers.Default) {
             val n = norm(q)
             val lib = all ?: emptyList()
             val byKey = lib.associateBy { it.key }
             val fol = followed.associateBy { it.ref }
-            val sec = artistSections(mode, lib.map { it.key }, followed.map { it.ref })
+            val sec = artistSections(mode, lib.map { it.key }, libraryArtistRefs(emptyList(), followed.map { it.ref }, favs.keys).toList())
             fun entry(k: String): ArtistEntry? {
-                val l = byKey[k]; val f = fol[k]
-                val name = l?.name ?: f?.name ?: return null
-                return ArtistEntry(k, name, l?.cover ?: f?.thumb, l?.songs?.size ?: 0, l?.albumCount ?: 0, l, f?.browseId, f != null)
+                val l = byKey[k]; val f = fol[k]; val fv = favs[k]
+                val name = l?.name ?: f?.name ?: fv?.name ?: return null
+                return ArtistEntry(k, name, fv?.thumb ?: f?.thumb ?: l?.cover, l?.songs?.size ?: 0, l?.albumCount ?: 0, l, f?.browseId ?: fv?.browseId, f != null)
             }
             fun build(keys: List<String>): List<ArtistEntry> {
                 val es = keys.mapNotNull { entry(it) }.filter { q.isBlank() || norm(it.name).contains(n) }
@@ -619,7 +630,7 @@ private fun ArtistRow(e: ArtistEntry) {
     val open = { UiState.artistKey = if (e.local == null && e.browseId != null) remoteArtistKey(e.name, e.browseId) else e.key }
     Row(Modifier.fillMaxWidth().tap(open, { dlg = 1 }).padding(horizontal = 16.dp, vertical = rowVPad() + 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Cover(e.cover, Modifier.size(rowThumb() + 8.dp), 500.dp)
+        PersonPhoto(e.cover, Modifier.size(rowThumb() + 8.dp), 500.dp)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             val sub = buildList {
@@ -710,7 +721,7 @@ private fun virtualSongs(id: Long, lib: List<LibSong>, played: Map<String, Playe
     val st = App.settings
     return when (id) {
         SYS_ALL -> sortSongs(lib, SortSpec(SortKey.of(st.sortKey), st.sortAsc, st.sortSymbols), played) to emptyMap()
-        SYS_RECENT_ADDED -> recentlyAdded(lib, if (st.recentLimit > 0) st.recentLimit else 300) to emptyMap()
+        SYS_RECENT_ADDED -> recentlyAdded(lib, if (st.recentLimit > 0) st.recentLimit else Int.MAX_VALUE) to emptyMap()
         SYS_RECENT_PLAYED -> recentlyPlayed(lib, played.values) to emptyMap()
         SYS_MOST_PLAYED -> {
             val r = mostPlayed(period, lib, played.values, log, System.currentTimeMillis())
@@ -746,6 +757,9 @@ private fun SysRow(id: Long, name: String, count: Int, seconds: Long, cover: Any
     }
 }
 
+/** Cuántas listas se ven al principio en cada grupo; el resto con «Ver más». */
+private const val LIST_PREVIEW = 5
+
 @Composable
 private fun ListsHome() {
     val s = App.settings
@@ -761,7 +775,9 @@ private fun ListsHome() {
     val others = remember(l) { l?.filter { it.id != FAV_ID } ?: emptyList() }
     val order = remember { mutableStateListOf<Playlist>() }
     val hidden = s.hiddenSysLists.split(",").filter { it.isNotBlank() }.mapNotNull { it.toLongOrNull() }.toSet()
-    val header = 1 + SYS_LISTS.count { it.id !in hidden }.coerceAtLeast(0) + 1      // título + listas del sistema + subtítulo
+    var showAllUser by rememberSaveable { mutableStateOf(false) }
+    var showAllSys by rememberSaveable { mutableStateOf(false) }
+    val header = 2      // título + subtítulo «Tus listas»: las propias van primero y las del sistema después
     val reorder = rememberReorder(UiState.playlists, header,
         onMove = { a, b -> order.add(b, order.removeAt(a)) },
         onDrop = { _, _ -> scope.launch { Playlists.reorderPlaylists(order.map { it.id }) } })
@@ -787,24 +803,40 @@ private fun ListsHome() {
                     FilledTonalButton(onClick = { creating = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Nueva") }
                 }
             }
-            SYS_LISTS.filter { it.id !in hidden }.forEach { sl ->
+            item(key = "t2") {
+                Text(v("Tus listas"), Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+            val userShown = if (showAllUser || reorder.key != null) order.size else minOf(order.size, LIST_PREVIEW)
+            itemsIndexed(order.take(userShown), key = { _, p -> p.id }) { i, pl ->
+                val dragging = reorder.key == pl.id
+                UserListRow(pl, songsOf[pl.id] ?: emptyList(), saved, Modifier.dragHandle(reorder, i, pl.id),
+                    if (dragging) Modifier.draggedLayer(reorder, pl.id) else Modifier.animateItem())
+            }
+            if (order.size > LIST_PREVIEW) item(key = "moreUser") {
+                TextButton(onClick = { showAllUser = !showAllUser }, Modifier.padding(start = 8.dp)) {
+                    Text(if (showAllUser) "Ver menos" else "Ver más (${order.size - LIST_PREVIEW})")
+                }
+            }
+            if (order.isEmpty()) item(key = "hint") {
+                Text("Creá listas con canciones de la nube o de tu biblioteca. Mantené apretada una lista para ver más opciones y arrastrá ≡ para ordenarlas.",
+                    Modifier.padding(24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item(key = "t3") {
+                Text(v("Listas del sistema"), Modifier.padding(start = 16.dp, top = 14.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+            val sysAll = SYS_LISTS.filter { it.id !in hidden }
+            sysAll.take(if (showAllSys) sysAll.size else LIST_PREVIEW).forEach { sl ->
                 item(key = "sys${sl.id}") {
                     val st = stats[sl.id] ?: (0 to 0L)
                     SysRow(sl.id, v(sl.name), st.first, st.second, null)
                 }
             }
-            item(key = "t2") {
-                Text(v("Tus listas"), Modifier.padding(start = 16.dp, top = 14.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary)
-            }
-            itemsIndexed(order, key = { _, p -> p.id }) { i, pl ->
-                val dragging = reorder.key == pl.id
-                UserListRow(pl, songsOf[pl.id] ?: emptyList(), saved, Modifier.dragHandle(reorder, i, pl.id),
-                    if (dragging) Modifier.draggedLayer(reorder, pl.id) else Modifier.animateItem())
-            }
-            if (order.isEmpty()) item(key = "hint") {
-                Text("Creá listas con canciones de la nube o de tu biblioteca. Mantené apretada una lista para ver más opciones y arrastrá ≡ para ordenarlas.",
-                    Modifier.padding(24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (sysAll.size > LIST_PREVIEW) item(key = "moreSys") {
+                TextButton(onClick = { showAllSys = !showAllSys }, Modifier.padding(start = 8.dp)) {
+                    Text(if (showAllSys) "Ver menos" else "Ver más (${sysAll.size - LIST_PREVIEW})")
+                }
             }
         }
     }

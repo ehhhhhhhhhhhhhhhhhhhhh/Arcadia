@@ -3,11 +3,14 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Solo para que Arcadia instale su propia actualización (Android pide confirmación al usuario) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
@@ -48,6 +51,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Botón de reproducir (auriculares, Bluetooth, bloqueo) cuando Android cerró el proceso: levanta el servicio y reanuda -->
+        <receiver android:name="androidx.media3.session.MediaButtonReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".download.DownloadService"
             android:exported="false"
@@ -80,6 +90,9 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_cover_info" />
         </receiver>
         <receiver android:name=".widget.WidgetReceiver" android:exported="false" />
+
+        <!-- Resultado de la instalación de una actualización de Arcadia (lo manda el instalador de Android) -->
+        <receiver android:name=".download.InstallResultReceiver" android:exported="false" />
 
         <!-- Sorpresa del 7 de mayo (solo si está activada en Ajustes) -->
         <receiver android:name=".data.EggReceiver" android:exported="false">

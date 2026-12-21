@@ -73,12 +73,12 @@ object AlbumFilter {
 }
 
 /** Lo que se sabe de un álbum para decidir si aparece en la lista. */
-data class AlbumFacts(val inLibrary: Boolean, val favAlbum: Boolean, val heartedSongs: Int, val heardSongs: Int)
+data class AlbumFacts(val inLibrary: Boolean, val favAlbum: Boolean, val heartedSongs: Int, val heardSongs: Int, val saved: Boolean = false)
 
 fun albumVisible(mode: String, f: AlbumFacts): Boolean = when (mode) {
     AlbumFilter.HEARTED -> f.favAlbum || f.heartedSongs > 0
-    AlbumFilter.HEARD -> f.favAlbum || f.heardSongs > 0
-    else -> f.inLibrary || f.favAlbum
+    AlbumFilter.HEARD -> f.favAlbum || f.heardSongs > 0 || f.saved
+    else -> f.inLibrary || f.favAlbum || f.saved
 }
 
 /** ¿Va arriba de todo? Solo en el modo "favoritos primero". */

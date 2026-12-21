@@ -138,9 +138,13 @@ object InnerTube {
 
     /** URL directa del mejor (o más liviano) audio + momento en que vence. */
     fun audioUrl(id: String, quality: String): Pair<String, Long> =
-        try { audioUrlFrom(player(id), quality) }
+        try { audioUrlVr(id, quality) }
         catch (e: NetBlocked) { throw e }
-        catch (e: Exception) { audioUrlFrom(player(id, embed = true), quality) }   // 2.ª vía rápida antes de caer a yt-dlp (que es lenta)
+        catch (e: Exception) { audioUrlEmbed(id, quality) }
+
+    /** Vías por separado: StreamResolver las corre en carrera (en paralelo y escalonadas) en vez de una tras otra. */
+    fun audioUrlVr(id: String, quality: String): Pair<String, Long> = audioUrlFrom(player(id), quality)
+    fun audioUrlEmbed(id: String, quality: String): Pair<String, Long> = audioUrlFrom(player(id, embed = true), quality)
 
     private fun audioUrlFrom(j: JSONObject, quality: String): Pair<String, Long> {
         val fm = j.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats")

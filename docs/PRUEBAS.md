@@ -1,3 +1,11 @@
+# Pruebas de Arcadia 6.2
+
+**391 pruebas JVM (JUnit 4), todas pasan**: 6.1 (340) + actualizador (`UpdateLogicTest`: manifiesto, políticas, plazo, frecuencia, verificación de APK, firma, reanudación, salida real de los scripts), `DefaultsLogicTest`, `OnboardingLogicTest`, `DbSafetyLogicTest`, `FavArtistLogicTest`, `PhotoFrameTest`, letras automáticas, `DiagLogicTest` y `ResolveLogicTest` (plan en carrera, interruptor, comprobación de URL, caché en disco). Verificaciones estáticas: 124 archivos sin problemas de sintaxis/imports/miembros; YAML de los 3 workflows válido; `make_update_json.py` y `set_policy.py` ejecutados con un APK de prueba.
+
+**NO probado** (necesita Android/GitHub): compilación con Gradle, instalación real, permisos, PackageInstaller, descarga interrumpida real, workflows en Actions, reproducción, UI. Los casos de la lista de la sección 2.12 que dependen de un dispositivo (actualizar desde 6.1 con biblioteca grande, APK corrupto real, firma incompatible real) están **pendientes de ejecutar**.
+
+---
+
 # Pruebas de Arcadia 6.0
 
 ## Qué se pudo probar y qué no
@@ -44,3 +52,7 @@ Con Android Studio: abrir el proyecto, esperar el *Gradle Sync*, y en el panel G
 
 ## Pruebas finales posteriores a la entrega
 Se ejecutan **después** de entregar este ZIP y su resultado se informa en la conversación (no se puede incluir acá porque el ZIP ya está armado).
+
+
+## Ronda 6.1
+Pruebas nuevas de lógica pura: LyricsLogic (8), AlbumIdentity (12, incluye los pasos de «dos álbumes con el mismo nombre»), PlaybackRecovery (15), DeleteFileLogic (7), AlbumSaveLogic (6), StartLogic (2), QueueSessions (5), VersionLogic (7) y las de háptica ampliadas. Se simulan los datos en memoria; **no** se probó Room, Compose ni reproducción real.

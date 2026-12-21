@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 
 /** Mantiene vivas las descargas aunque cierres la app y muestra el progreso en la notificación. */
 class DownloadService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + com.bibliotecayt.data.CrashLog.handler)
 
     override fun onBind(intent: Intent?): IBinder? = null
 

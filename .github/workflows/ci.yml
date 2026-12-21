@@ -1,0 +1,36 @@
+name: Compilación de prueba
+
+# Compilaciones de PRUEBA: verifican que el proyecto compila y que las pruebas pasan.
+# El APK queda solo como artefacto del job (se borra solo) y NUNCA se publica ni llega a los usuarios.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04   # fijo: «ubuntu-latest» cambia de versión sin avisar
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Plataforma del SDK de Android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.9 }
+      - name: Pruebas unitarias
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+      - name: Compilar (debug, firmado con clave de prueba)
+        run: gradle assembleDebug --no-daemon --stacktrace -PupdateRepo=${{ github.repository }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Arcadia-PRUEBA-no-distribuir
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 7

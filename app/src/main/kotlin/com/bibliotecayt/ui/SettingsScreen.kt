@@ -27,10 +27,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.documentfile.provider.DocumentFile
 import coil.imageLoader
 import com.bibliotecayt.App
+import com.bibliotecayt.download.AppUpdater
+import com.bibliotecayt.download.UpdateUi
 import com.bibliotecayt.data.*
 import com.bibliotecayt.widget.PlayerWidgets
 import com.bibliotecayt.data.Egg
@@ -189,8 +192,24 @@ fun SettingsScreen() {
                 "bg" -> BackgroundPage()
                 else -> MaintPage()
             }
+            ResetPageButton(page)
         }
     }
+}
+
+/** Al final de cada categoría: vuelve todos sus ajustes a los valores de fábrica (con confirmación; no toca tus datos). */
+@Composable
+private fun ResetPageButton(page: String) {
+    val keys = SettingsPageKeys.MAP[page] ?: return
+    var ask by remember(page) { mutableStateOf(false) }
+    OutlinedButton(onClick = { ask = true }, Modifier.fillMaxWidth().padding(16.dp)) { Text("Restablecer esta categoría") }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text("¿Restablecer esta categoría?") },
+        text = { Text("Los ajustes de esta pantalla vuelven a sus valores de fábrica. Tus canciones, listas, descargas y favoritos no se tocan.") },
+        confirmButton = { TextButton(onClick = { Pref.resetKeys(keys); ask = false; toast("Categoría restablecida") }) { Text("Restablecer") } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancelar") } }
+    )
 }
 
 /** Abre la página de un ajuste encontrado y lo resalta. */
@@ -317,7 +336,10 @@ private fun NavPage() {
     SectionTitle("Comodidad")
     SToggle("Tocar la pestaña activa vuelve atrás o sube", "Sale del álbum/lista, vuelve en el navegador o va al principio de la lista", s.tabTapReset) { s.tabTapReset = it }
     SToggle("Al tocar una canción, ir al reproductor", "Si no, sigue en la pantalla donde estás con el mini reproductor abajo", s.openPlayerOnPlay) { s.openPlayerOnPlay = it }
-    SChoice("Pestaña al abrir la app", visibleTabs(s).map { it.title(names) to it.key }, s.startTab) { s.startTab = it }
+    SChoice("Al abrir la app", listOf("Preguntarme" to "ask", "Una pestaña fija" to "tab", "La última que usé" to "last", "Inicio" to "home"), s.startMode) { s.startMode = it }
+    SChoice("Pestaña fija para abrir la app", visibleTabs(s).map { it.title(names) to it.key }, s.startTab) { s.startTab = it }
+    SChoice("Reproductor", listOf("Pestaña y pantalla superpuesta" to "both", "Solo pantalla superpuesta" to "overlay", "Solo pestaña" to "tab"), s.playerMode) { s.playerMode = it }
+    Note("Superpuesta: al tocar el mini reproductor se abre el reproductor sobre la pantalla actual y al cerrarlo la música sigue sonando.")
     SChoice("Etiquetas de la barra inferior", listOf("Siempre" to "always", "Solo la activa" to "selected", "Ocultas" to "never"), s.navLabels) { s.navLabels = it }
     SChoice("Sección inicial (menú tradicional)", listOf("Listas" to 0, "Álbumes" to 1, "Artistas" to 2, "Canciones" to 3, "Videos" to 4), s.libStart) { s.libStart = it; UiState.libSection = it }
 }
@@ -354,6 +376,7 @@ private fun LikesPage() {
     Note("Mantené apretado el ♥ para elegir en qué playlist guardar la canción.")
     SectionTitle("Descargadas")
     SToggle("Check azul en lo descargado", "En playlists y canciones", s.showDownloadBadge) { s.showDownloadBadge = it }
+    SToggle("Tocar el check azul elimina el archivo", "Pide confirmación; la canción sigue en tu biblioteca", s.tapCheckDeletes) { s.tapCheckDeletes = it }
     Note("En cada playlist ves cuántas canciones están descargadas y podés bajar las que faltan.")
 }
 
@@ -371,6 +394,7 @@ private fun PlayerPage() {
         SSlider("Intensidad del brillo de los bordes", s.playerBgIntensity, 30..100, " %") { s.playerBgIntensity = it }
     }
     Note("Los colores se calculan de antemano (al empezar la canción y para la siguiente) y se guardan, así el fondo no parpadea ni vuelve a leer la imagen.")
+    SToggle("Botón de salida de audio", "Muestra por dónde suena (Bluetooth, USB, TV) y abre los paneles del sistema para cambiarlo", s.playerOutputBtn) { s.playerOutputBtn = it }
     SToggle("Botón de descarga junto al ♥", "Flecha: bajarla · rueda: bajando · check azul: ya descargada", s.playerDownloadBtn) { s.playerDownloadBtn = it }
     SToggle("Recordar dónde quedé al cerrar la app", "Cola, canción, minuto, repetir y aleatorio", s.resumePlayback) { s.resumePlayback = it }
     SChoice("Tamaño de la carátula", listOf("Pequeña" to "small", "Media" to "medium", "Grande" to "large"), s.playerArt) { s.playerArt = it }
@@ -399,7 +423,10 @@ private fun QueuePage() {
     SectionTitle("Audio")
     SToggle("Pausar al desconectar auriculares", null, s.pauseOnUnplug) { s.pauseOnUnplug = it }
     SToggle("Pausar con llamadas y otras apps", "Respetar el foco de audio de Android", s.audioFocus) { s.audioFocus = it }
-    SToggle("Omitir silencios", "Salta los silencios dentro de las canciones", s.skipSilence) { s.skipSilence = it }
+    SectionTitle("Si una canción falla")
+    SToggle("Pasar a la siguiente si no se puede reproducir", "Apagado: se detiene y te deja elegir", s.autoSkipOnError) { s.autoSkipOnError = it }
+    SChoice("Intentos antes de rendirse", listOf("2" to 2, "3" to 3, "4" to 4, "6" to 6), s.retryAttempts) { s.retryAttempts = it }
+    Note("Primero se reintenta con el mismo enlace, después con uno nuevo y por último con yt-dlp. Siempre se avisa qué pasó; sin conexión no se gastan intentos.")
 }
 
 @Composable
@@ -570,6 +597,17 @@ private fun MaintPage() {
     if (cleaning) StorageDialog { cleaning = false }
     SRow("Revisar canciones repetidas", "Busca copias de la misma canción y te deja elegir cuáles quitar", Icons.Default.ContentCopy, onClick = { dups = true })
     if (dups) DuplicatesDialog { dups = false }
+    var restoreDb by remember { mutableStateOf(false) }
+    SRow("Volver a los datos previos a la última actualización", "Solo si algo se rompió al actualizar. Se pierden los cambios hechos desde entonces", Icons.Default.Restore, onClick = {
+        if (DbSafety.latest(ctx) == null) toast("No hay una copia previa") else restoreDb = true
+    })
+    if (restoreDb) AlertDialog(
+        onDismissRequest = { restoreDb = false },
+        title = { Text("¿Volver a los datos previos?") },
+        text = { Text("Se recupera tu biblioteca, listas y favoritos tal como estaban antes de actualizar. Lo que cambiaste después se pierde. Las canciones descargadas no se tocan. La app se cierra y la abrís de nuevo.") },
+        confirmButton = { TextButton(onClick = { restoreDb = false; if (DbSafety.restoreLatest(ctx)) { toast("Listo, abrí Arcadia de nuevo"); android.os.Process.killProcess(android.os.Process.myPid()) } else toast("No se pudo restaurar") }) { Text("Volver") } },
+        dismissButton = { TextButton(onClick = { restoreDb = false }) { Text("Cancelar") } }
+    )
     SectionTitle("Importar")
     SRow("Importar listas de Spotify", "Desde un archivo CSV/JSON exportado o un enlace público; revisás lo dudoso antes de crear la lista", Icons.Default.Download, onClick = { spotifyImport = true })
     if (spotifyImport) SpotifyImportScreen { spotifyImport = false }
@@ -580,6 +618,41 @@ private fun MaintPage() {
     if (msg.isNotEmpty()) Note(msg)
     SectionTitle("Reproducción guardada")
     SRow("Olvidar cola y posición guardadas", "La próxima vez la app arranca sin nada sonando", Icons.Default.Delete, onClick = { com.bibliotecayt.player.PlayState.clear(); toast("Listo") })
+    SectionTitle("Diagnóstico de reproducción")
+    val battOk = remember { runCatching { (ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(ctx.packageName) }.getOrDefault(false) }
+    SRow("Batería sin restricciones", if (battOk) "Activado: Android no limita a Arcadia en segundo plano" else "Recomendado: si la música se corta sola con la pantalla apagada, permití que Arcadia no tenga restricciones", Icons.Default.Info, onClick = {
+        runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { toast("Abrí Ajustes de Android → Apps → Arcadia → Batería") }
+    })
+    var showDiag by remember { mutableStateOf(false) }
+    SRow("Ver diagnóstico", "Por qué Android cerró la app la última vez, errores internos y qué tan rápido se resuelve cada canción", Icons.Default.Info, onClick = { showDiag = true })
+    if (showDiag) {
+        val report = remember { CrashLog.report(ctx) }
+        val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = { showDiag = false },
+            title = { Text("Diagnóstico") },
+            text = { Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) { Text(report, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    runCatching {
+                        val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, report)
+                        ctx.startActivity(android.content.Intent.createChooser(i, "Compartir diagnóstico").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }) { Text("Compartir") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(report)); toast("Copiado") }) { Text("Copiar") }
+                    TextButton(onClick = { CrashLog.clear(ctx); showDiag = false; toast("Errores borrados") }) { Text("Borrar errores") }
+                    TextButton(onClick = { showDiag = false }) { Text("Cerrar") }
+                }
+            }
+        )
+    }
+    SectionTitle("Ayuda")
+    SRow("Ver introducción", "Repasá cómo funciona Arcadia en unos pasos", Icons.Default.Info, onClick = { OnboardingUi.start() })
+    UpdateSettingsSection()
     SectionTitle("Motor de descarga (yt-dlp)")
     SRow("Versión", ver)
     SRow("Estado", YtDlpUpdater.statusLine())
@@ -603,6 +676,28 @@ private fun MaintPage() {
     })
     Note("La firma GPG del proyecto no se verifica (la app no incluye esa herramienta); la huella SHA-256 protege de archivos corruptos o alterados en el camino.")
     EggRow()
+}
+
+/** Sección de Ajustes → Mantenimiento. */
+@Composable
+private fun UpdateSettingsSection() {
+    val s = App.settings
+    val scope = rememberCoroutineScope()
+    val me = remember { AppUpdater.installed() }
+    var msg by remember { mutableStateOf("") }
+    SectionTitle("Actualizaciones de Arcadia")
+    SRow("Versión instalada", me.versionName + " (" + me.versionCode + ")")
+    val line = msg.ifBlank { UpdateUi.status }
+    if (line.isNotBlank()) SRow("Estado", line)
+    SToggle("Buscar avisos de versiones nuevas", "Consulta liviana en GitHub, como mucho dos veces por día; sin conexión no hace nada", s.appUpdateAuto) { s.appUpdateAuto = it }
+    SRow(if (UpdateUi.checking) "Buscando…" else "Buscar ahora", "Consulta si hay una versión nueva y te la ofrece", Icons.Default.Refresh, onClick = {
+        if (!UpdateUi.checking) scope.launch { msg = AppUpdater.check(force = true) }
+    })
+    val d = UpdateUi.decision
+    if (d is UpdateDecision.Offer || d is UpdateDecision.Forced) {
+        SRow("Ver la actualización disponible", "Cambios, tamaño y botón para instalar", Icons.Default.Download, onClick = { UpdateUi.dialogOpen = true; (d as? UpdateDecision.Offer)?.let { UpdateUi.decision = it.copy(silent = false) } })
+    }
+    Note("Las actualizaciones se descargan solo del repositorio oficial, se verifican (SHA-256, paquete, versión y firma) y Android pide tu confirmación para instalar. Se instala encima: no se pierde ningún dato.")
 }
 
 /** Escondido: tocar el huevo 10 veces seguidas enciende o apaga la sorpresa. */
@@ -640,7 +735,7 @@ private fun ListsPage() {
     }
     Note("Las listas del sistema no se pueden borrar ni renombrar. Cuentan lo que escuchás con esta app.")
     SectionTitle("Agregadas recientemente")
-    SChoice("Cantidad de canciones", listOf("50" to 50, "100" to 100, "200" to 200, "300" to 300), s.recentLimit) { s.recentLimit = it }
+    SChoice("Cantidad de canciones", listOf("50" to 50, "100" to 100, "200" to 200, "500" to 500, "Sin límite" to 0), s.recentLimit) { s.recentLimit = it }
     SectionTitle("Más reproducidas")
     SChoice("Período al abrir", listOf("Esta semana" to "week", "Este mes" to "month", "Siempre" to "all"), s.mostPlayedPeriod) { s.mostPlayedPeriod = it }
     Note("Dentro de la lista, el botón blanco de compartir arma carteles con tu resumen del período elegido.")
@@ -658,7 +753,7 @@ private fun LyricsPage() {
     SToggle("Mostrar la tarjeta de letra", "Abajo del reproductor; la letra solo se busca cuando tocás \"Buscar letra\"", s.playerShowLyrics) { s.playerShowLyrics = it }
     SToggle("Resaltar la línea que suena", "Solo si la letra es sincronizada y no la editaste", s.lyricsSynced) { s.lyricsSynced = it }
     SSlider("Tamaño de la letra", s.lyricsSize, 12..30, " sp") { s.lyricsSize = it }
-    SToggle("Buscar la letra sola al abrir la tarjeta", "Usa internet (LRCLIB) apenas aparece la tarjeta, sin tocar \"Buscar letra\"", s.lyricsAuto) { s.lyricsAuto = it }
+    SToggle("Buscar la letra sola", "Al empezar cada canción busca la letra en LRCLIB, sin tocar \"Buscar letra\". Usa internet según el modo de consumo", s.lyricsAuto) { s.lyricsAuto = it }
     SectionTitle("Buscar todas")
     SRow("Letras guardadas", "$have")
     SRow(if (running) "Buscando… (tocá para cancelar)" else "Buscar la letra de todas mis canciones",

@@ -50,7 +50,8 @@ object HapticAreas {
         Triple("menu", "Menús de canciones", "Al mantener apretado para abrir el menú"),
         Triple("like", "Corazón (me gusta)", "Al marcar o quitar un ♥"),
         Triple("player", "Botones del reproductor", "Reproducir/pausa, siguiente y anterior"),
-        Triple("nav", "Cambiar de pestaña", "Al pasar de una pestaña a otra")
+        Triple("nav", "Cambiar de pestaña", "Al pasar de una pestaña a otra"),
+        Triple("confirm", "Confirmaciones y avisos", "Al confirmar o deshacer un borrado y cuando una canción no se puede reproducir")
     )
     /** Lo que está apagado de fábrica (lo más "ruidoso" queda para quien lo quiera). */
     const val DEFAULT_OFF = "like,player,nav"
@@ -70,9 +71,27 @@ fun toggleArea(offCsv: String, area: String, enabled: Boolean): String {
 
 data class HapticSpec(val durationMs: Long, val amplitude: Int)
 
-/** Duración e intensidad de la vibración según la fuerza elegida ("light", "medium", "strong") y el tipo ("tick", "click", "heavy"). */
+/**
+ * Intensidad real de la vibración. Antes la fuerza solo "escalaba" una vibración ya débil (al máximo llegaba a la mitad de la
+ * amplitud posible); ahora la fuerza elegida fija la amplitud directamente: suave ≈ 35 %, media ≈ 70 %, fuerte = 100 %.
+ * La duración se mantiene corta (20–60 ms): la intensidad no se simula alargando la vibración.
+ * [strength] = "light" | "medium" | "strong"; [kind] = "tick" (suave), "click" (confirma), "heavy" (acción importante).
+ */
 fun hapticSpec(strength: String, kind: String): HapticSpec {
-    val k = when (strength) { "light" -> 0.7; "strong" -> 1.6; else -> 1.0 }
-    val (ms, amp) = when (kind) { "heavy" -> 35.0 to 200.0; "click" -> 18.0 to 130.0; else -> 10.0 to 80.0 }
-    return HapticSpec((ms * k).toLong().coerceAtLeast(5L), (amp * k).toInt().coerceIn(1, 255))
+    val amp = when (strength) { "light" -> 90.0; "strong" -> 255.0; else -> 180.0 }
+    val dur = when (strength) { "light" -> 0.8; "strong" -> 1.25; else -> 1.0 }
+    val (ms, kAmp) = when (kind) { "heavy" -> 50.0 to 1.0; "click" -> 32.0 to 1.0; else -> 20.0 to 0.8 }
+    return HapticSpec((ms * dur).toLong().coerceAtLeast(5L), (amp * kAmp).toInt().coerceIn(1, 255))
+}
+
+/** Vibraciones de más de un pulso: "success" (dos toques cortos) y "error" (tres, más marcados). null = es de un solo pulso. */
+data class HapticPattern(val timings: LongArray, val amplitudes: IntArray)
+
+fun hapticPattern(strength: String, kind: String): HapticPattern? {
+    val a = hapticSpec(strength, "click").amplitude
+    return when (kind) {
+        "success" -> HapticPattern(longArrayOf(0, 25, 60, 35), intArrayOf(0, a, 0, a))
+        "error" -> HapticPattern(longArrayOf(0, 40, 50, 40, 50, 60), intArrayOf(0, a, 0, a, 0, a))
+        else -> null
+    }
 }

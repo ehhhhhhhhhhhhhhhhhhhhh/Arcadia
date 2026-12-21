@@ -42,6 +42,9 @@ val NET_DISCLOSURES: List<NetDisclosure> = listOf(
     NetDisclosure(NetFeature.UPDATES, "api.github.com y github.com (proyecto yt-dlp)",
         "Solo el pedido de la última versión del motor de descarga y tu dirección IP. No se envía nada de tu biblioteca.",
         "Mantener al día el motor de descarga."),
+    NetDisclosure(NetFeature.APP_UPDATE, "github.com (el repositorio de Arcadia)",
+        "Solo el pedido del archivo de versión (update.json) y tu dirección IP. Si elegís actualizar, se descarga el APK desde GitHub. No se envía nada de tu biblioteca.",
+        "Avisarte cuando hay una versión nueva de Arcadia."),
     NetDisclosure(NetFeature.SPOTIFY, "open.spotify.com (solo si pegás un enlace de Spotify)",
         "El enlace que pegás y tu dirección IP. Se leen únicamente datos de las canciones (título, artista, álbum), nunca audio.",
         "Importar una lista pública de Spotify.")

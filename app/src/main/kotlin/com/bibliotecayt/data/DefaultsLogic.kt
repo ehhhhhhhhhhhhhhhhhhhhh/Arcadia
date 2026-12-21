@@ -1,0 +1,37 @@
+package com.bibliotecayt.data
+
+/*
+ * Valores de fábrica de Arcadia 6.2 SOLO para instalaciones nuevas.
+ *
+ * Una preferencia sin valor guardado toma el valor de fábrica actual; si en 6.2 cambia ese valor, quien ya usaba
+ * Arcadia lo vería cambiar sin haber tocado nada. Por eso, al actualizar, se «congela» el valor de fábrica anterior
+ * en cada preferencia que el usuario nunca guardó. Las que sí guardó no se tocan jamás.
+ * Pura (sin Android): se prueba en la JVM.
+ */
+
+const val DEFAULTS_VERSION = 2
+
+/** clave → valor de fábrica que tenía Arcadia 6.1 (los que cambian en 6.2). */
+val OLD_DEFAULTS: Map<String, Any> = linkedMapOf(
+    "startmode" to "ask",        // 6.2: «tab» (abre en Biblioteca → Canciones)
+    "navstyle" to "tabs",        // 6.2: «classic» (menú tradicional, una sola pestaña Biblioteca)
+    "libstart2" to 0,            // 6.2: 3 (Canciones)
+    "playermode" to "both",      // 6.2: «overlay» (reproductor superpuesto)
+    "radiomode" to "similar",    // 6.2: «artist» (solo artista)
+    "artprof" to false,          // 6.2: perfiles completos con foto real
+    "azindex" to false,          // 6.2: índice A–Z activado
+    "albplay" to false,          // 6.2: guardar al reproducir
+    "sortkey" to "title",        // 6.2: por artista
+    "longpress" to "menu",       // 6.2: selección múltiple
+    "albcount" to true,          // 6.2: sin cantidad de canciones como dato principal
+    "lysize" to 18,              // 6.2: 25 sp
+    "lyricsauto" to false,       // 6.2: buscar la letra sola
+    "recosource" to "all",       // 6.2: último mes
+    "recentlim" to 100           // 6.2: 0 = sin límite (se quitó el tope de 300)
+)
+
+/** Qué hay que escribir para conservar el comportamiento anterior. Vacío si la instalación es nueva o ya se migró. */
+fun defaultsToFreeze(existingInstall: Boolean, storedKeys: Set<String>, storedVersion: Int): Map<String, Any> {
+    if (storedVersion >= DEFAULTS_VERSION || !existingInstall) return emptyMap()
+    return OLD_DEFAULTS.filterKeys { it !in storedKeys }
+}

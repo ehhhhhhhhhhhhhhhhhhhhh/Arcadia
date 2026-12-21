@@ -66,7 +66,7 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
     BackHandler(sel.active) { sel.clear() }
 
     // Un artista de tu biblioteca que desapareció (sin canciones y sin seguir) vuelve a la lista.
-    LaunchedEffect(artists, key) { if (!ref.isRemote && artists != null && local == null && localKey !in followedKeys) onBack() }
+    LaunchedEffect(artists, key) { if (!ref.isRemote && artists != null && local == null && localKey !in followedKeys && localKey !in FavArtists.all.value) onBack() }
 
     suspend fun load(force: Boolean) {
         loading = true; error = null
@@ -122,6 +122,8 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
     val mine = local?.songs ?: emptyList()
     val popular = allSongs ?: p?.topSongs ?: emptyList()
     val following = localKey in followedKeys
+    val favs by FavArtists.all.collectAsState()
+    val isFav = localKey in favs
     val albumsShown = remember(p, allAlbums, newestFirst) { sortReleases(dedupeReleases(allAlbums ?: p?.albums ?: emptyList()), newestFirst) }
     val singlesShown = remember(p, allSingles, newestFirst) { sortReleases(dedupeReleases(allSingles ?: p?.singles ?: emptyList()), newestFirst) }
     val appears = remember(p, newestFirst) { sortReleases(dedupeReleases(p?.appearsOn ?: emptyList()), newestFirst) }
@@ -161,6 +163,14 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
                             }
                             if (Radios.enabled) FilledTonalIconButton(onClick = { Radios.startArtist(name, p?.browseId ?: knownId) }) {
                                 Icon(Icons.Default.Radio, "Radio del artista")
+                            }
+                            // Favorito: independiente de Seguir; influye en las recomendaciones y aparece en la biblioteca
+                            IconButton(onClick = {
+                                Haptics.fire("like")
+                                FavArtists.toggle(name, p?.browseId ?: knownId, p?.thumb?.takeIf { it.isNotBlank() } ?: local?.cover as? String)
+                            }) {
+                                Icon(if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (isFav) "Quitar de artistas favoritos" else "Marcar artista como favorito",
+                                    tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         if (mine.isNotEmpty()) DownloadStatus(mine)
@@ -252,7 +262,7 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
                                     .clickable { if (a.browseId.isNotBlank()) Nav.openRemoteArtist(a.name, a.browseId) }.padding(6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Cover(a.thumb.ifBlank { null }, Modifier.size(76.dp), 38.dp)
+                                PersonPhoto(a.thumb.ifBlank { null }, Modifier.size(76.dp), 38.dp)
                                 Text(a.name, Modifier.padding(top = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                                     style = MaterialTheme.typography.labelMedium)
                             }

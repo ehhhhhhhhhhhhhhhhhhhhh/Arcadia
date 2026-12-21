@@ -82,7 +82,7 @@ object MediaCache {
         if (!Security.isVideoId(id) || !NetPolicy.allowed(NetFeature.PREFETCH) || !NetPolicy.allowed(NetFeature.STREAM)) return
         runCatching {
             val spec = DataSpec.Builder().setUri(Uri.parse("ytstream:$id")).setLength(App.settings.prefetchSeconds * 16_000L).build()   // ≈16 KB por segundo de audio
-            CacheWriter(streamFactory("prefetch").createDataSource(), spec, null, null).cache()
+            StreamResolver.fastOnly { CacheWriter(streamFactory("prefetch").createDataSource(), spec, null, null).cache() }
         }
     }
 }

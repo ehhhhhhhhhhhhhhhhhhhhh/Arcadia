@@ -58,6 +58,11 @@ fun AlbumsPage() {
     SToggle("Mostrar nombre del álbum", null, s.showCoverTitle) { s.showCoverTitle = it }
     SToggle("Mostrar artista y cantidad", null, s.showCoverArtist) { s.showCoverArtist = it }
     SToggle("Mostrar cantidad de canciones", "Cuántas tenés de cada álbum", s.showAlbumCount) { s.showAlbumCount = it }
+    SectionTitle("Guardar álbumes")
+    SChoice("Guardar álbumes automáticamente", listOf(
+        "Al darle ♥ a una canción" to AlbumSaveMode.SONG_LIKE, "Al darle ♥ al álbum" to AlbumSaveMode.ALBUM_LIKE,
+        "Al reproducir una canción" to AlbumSaveMode.ON_PLAY, "Nunca solo" to AlbumSaveMode.OFF), s.albumSaveMode) { s.albumSaveMode = it }
+    Note("Un álbum guardado no es lo mismo que uno favorito: se queda en tu lista de álbumes. Si le sacás el ♥ a una canción, el álbum solo se quita si no queda ninguna otra canción con ♥, no es favorito y no lo guardaste a mano.")
     SectionTitle("Orden y contenido")
     SChoice("Orden de los álbumes", listOf("Por nombre" to 0, "Por artista" to 1, "Más recientes" to 2), s.albumSort) { s.albumSort = it }
     SChoice("Qué álbumes mostrar", listOf(

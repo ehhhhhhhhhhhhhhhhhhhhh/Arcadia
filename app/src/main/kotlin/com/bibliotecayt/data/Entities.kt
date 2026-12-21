@@ -185,3 +185,6 @@ data class ImportMark(
     val source: String,
     val at: Long
 )
+
+/** Vínculo "clave de biblioteca → edición de YouTube Music" (columnas de album_cache). No es una tabla: solo el resultado de una consulta. */
+data class AlbumLink(val ref: String, val browseId: String)

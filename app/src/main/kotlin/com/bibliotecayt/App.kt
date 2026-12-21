@@ -23,7 +23,11 @@ class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.bibliotecayt.data.CrashLog.install(this)   // lo primero: si algo falla al arrancar, queda anotado
+        watchNetworkForUrls()
+        freezeOldDefaults()          // ANTES de crear los ajustes: quien ya usaba Arcadia no ve cambiar nada solo
         settings = AppSettings(this)
+        com.bibliotecayt.data.DbSafety.backupIfUpgrading(this, packageManager.getPackageInfo(packageName, 0).let { if (android.os.Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else @Suppress("DEPRECATION") it.versionCode })
         db = AppDb.build(this)
         Store.warmUp()   // la biblioteca se carga en segundo plano: las pestañas abren instantáneo
         scope.launch { Playlists.ensureFavorites() }
@@ -52,6 +56,21 @@ class App : Application(), ImageLoaderFactory {
         }
     }
 
+    /** Valores de fábrica de 6.2 solo para instalaciones nuevas (ver data/DefaultsLogic.kt). */
+    private fun freezeOldDefaults() {
+        val sp = getSharedPreferences("settings", MODE_PRIVATE)
+        val existing = sp.all.isNotEmpty() || databaseList().isNotEmpty()
+        val todo = com.bibliotecayt.data.defaultsToFreeze(existing, sp.all.keys, sp.getInt("defaults_ver", 0))
+        val e = sp.edit()
+        for ((k, v) in todo) when (v) {
+            is Boolean -> e.putBoolean(k, v)
+            is Int -> e.putInt(k, v)
+            else -> e.putString(k, v as String)
+        }
+        if (existing && !sp.contains("onb_done")) e.putBoolean("onb_done", true)   // el asistente es solo para instalaciones nuevas
+        e.putInt("defaults_ver", com.bibliotecayt.data.DEFAULTS_VERSION).apply()
+    }
+
     /** Caché de imágenes: poca RAM, disco acotado, sin recargar portadas ya vistas. */
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .components { add(com.bibliotecayt.data.SizedUrlMapper()) }
@@ -63,6 +82,23 @@ class App : Application(), ImageLoaderFactory {
         .respectCacheHeaders(false) // las miniaturas de YouTube se guardan siempre
         .build()
 
+    /**
+     * Las URL de audio van atadas a la IP. Si la red cambia (Wi-Fi ↔ datos) se descartan, para no pedirle al reproductor una URL
+     * que va a dar 403. Es una sola devolución de llamada liviana; la primera conexión (el estado inicial) se ignora.
+     */
+    private fun watchNetworkForUrls() {
+        runCatching {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            var last: android.net.Network? = null
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    val prev = last; last = network
+                    if (prev != null && prev != network) com.bibliotecayt.player.StreamResolver.onNetworkChanged()
+                }
+            })
+        }
+    }
+
     companion object {
         lateinit var instance: App
             private set
@@ -70,7 +106,7 @@ class App : Application(), ImageLoaderFactory {
             private set
         lateinit var db: AppDb
             private set
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.bibliotecayt.data.CrashLog.handler)
         val engine = CompletableDeferred<Unit>()
 
         fun mediaRoot(): File = instance.getExternalFilesDir(null) ?: instance.filesDir

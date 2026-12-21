@@ -9,6 +9,20 @@ import kotlin.reflect.KProperty
 class Pref<T>(private val sp: SharedPreferences, private val key: String, private val def: T) {
     private val state = mutableStateOf(load())
 
+    init { registry[key] = this }
+
+    /** Vuelve al valor de fábrica (y borra lo guardado). */
+    fun reset() {
+        state.value = def
+        sp.edit().remove(key).apply()
+    }
+
+    companion object {
+        private val registry = HashMap<String, Pref<*>>()
+        /** "Restablecer esta categoría": devuelve cuántos ajustes volvieron a su valor de fábrica. */
+        fun resetKeys(keys: Collection<String>): Int = keys.count { k -> registry[k]?.also { it.reset() } != null }
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun load(): T = when (def) {
         is Boolean -> sp.getBoolean(key, def) as T
@@ -42,12 +56,15 @@ class AppSettings(ctx: Context) {
     var density by Pref(sp, "density", "normal")          // compact | normal | comfy
 
     // ---- Navegación ----
-    var navStyle by Pref(sp, "navstyle", "tabs")          // tabs (una pestaña por sección) | classic (Biblioteca con secciones adentro)
+    var navStyle by Pref(sp, "navstyle", "classic")          // tabs (una pestaña por sección) | classic (Biblioteca con secciones adentro)
     var tabOrder by Pref(sp, "taborder2", "home,search,library,albums,artists,lists,videos,player,downloads,config")
     var hiddenTabs by Pref(sp, "hiddentabs", "")
     var startTab by Pref(sp, "start", "library")
+    var startMode by Pref(sp, "startmode", "tab")           // ask = preguntar una vez | tab = pestaña fija | last = la última | home = Inicio
+    var lastTab by Pref(sp, "lasttab", "")                   // última pestaña usada (para startMode = last)
+    var playerMode by Pref(sp, "playermode", "overlay")         // both = pestaña y superpuesto | overlay = solo superpuesto | tab = solo pestaña
     var navLabels by Pref(sp, "navlabels", "always")      // always | selected | never
-    var libStart by Pref(sp, "libstart2", 0)              // modo clásico: 0 listas, 1 álbumes, 2 artistas, 3 canciones, 4 videos
+    var libStart by Pref(sp, "libstart2", 3)              // modo clásico: 0 listas, 1 álbumes, 2 artistas, 3 canciones, 4 videos
     var tabTapReset by Pref(sp, "tabreset", true)         // tocar la pestaña activa: volver atrás / ir arriba
     var swipeTabs by Pref(sp, "swipetabs", true)          // deslizar para cambiar de pestaña
     var openPlayerOnPlay by Pref(sp, "openplayer", false) // al tocar una canción, ir a la pestaña del reproductor
@@ -62,15 +79,16 @@ class AppSettings(ctx: Context) {
     var rowAlbum by Pref(sp, "ralbum", true)
     var rowDuration by Pref(sp, "rdur", true)
     var showDownloadBadge by Pref(sp, "dlbadge", true)    // check azul en lo descargado
-    var showAlbumCount by Pref(sp, "albcount", true)
+    var tapCheckDeletes by Pref(sp, "chk_del", true)      // tocar el check azul ofrece eliminar el archivo descargado
+    var showAlbumCount by Pref(sp, "albcount", false)
     var songSort by Pref(sp, "songsort", 0)               // (v4) sin uso: ahora se usa sortKey
     var albumSort by Pref(sp, "albsort", 0)               // 0 nombre, 1 artista, 2 recientes
-    var sortKey by Pref(sp, "sortkey", "title")           // orden de la biblioteca: title | artist | album | added | duration | plays | last | year | size | random
+    var sortKey by Pref(sp, "sortkey", "artist")           // orden de la biblioteca: title | artist | album | added | duration | plays | last | year | size | random
     var sortAsc by Pref(sp, "sortasc", true)
     var sortSymbols by Pref(sp, "sortsym", "last")        // números y símbolos: first | mixed | last
     var rowYear by Pref(sp, "ryear", false)               // año en las filas
     var artistSort by Pref(sp, "artsort", 0)              // 0 nombre, 1 cantidad de canciones
-    var longPress by Pref(sp, "longpress", "menu")        // menu | select
+    var longPress by Pref(sp, "longpress", "select")        // menu | select
     var confirmDelete by Pref(sp, "confirmdel", true)
 
     // ---- Me gusta (♥) ----
@@ -87,8 +105,9 @@ class AppSettings(ctx: Context) {
     var playerArt by Pref(sp, "part", "large")
     var playerBg by Pref(sp, "pbg", "cover")              // cover (color de la portada) | theme
     var playerShowLyrics by Pref(sp, "plyrics", true)     // tarjeta de letra abajo del reproductor
-    var lyricsSize by Pref(sp, "lysize", 18)              // sp
+    var lyricsSize by Pref(sp, "lysize", 25)              // sp
     var lyricsSynced by Pref(sp, "lysync", true)          // resaltar la línea que suena si hay letra sincronizada
+    var playerOutputBtn by Pref(sp, "pout", true)         // botón de salida de audio (dispositivos) en el reproductor
     var playerDownloadBtn by Pref(sp, "pdl", true)        // botón de descarga (check azul) junto al ♥
     var resumePlayback by Pref(sp, "resume", true)        // recordar cola, posición, repetir y aleatorio al cerrar la app
     var playerRadius by Pref(sp, "pradius", 24)
@@ -97,9 +116,10 @@ class AppSettings(ctx: Context) {
     var miniNext by Pref(sp, "mininext", true)
     var miniProgress by Pref(sp, "miniprog", true)
     var keepScreenOn by Pref(sp, "screenon", false)
-    var skipSilence by Pref(sp, "skipsil", false)
     var pauseOnUnplug by Pref(sp, "unplug", true)
     var audioFocus by Pref(sp, "focus", true)
+    var autoSkipOnError by Pref(sp, "skip_err", true)      // si una canción no se puede reproducir tras reintentar: pasar a la siguiente (con aviso)
+    var retryAttempts by Pref(sp, "retry_n", 4)           // intentos antes de rendirse con una canción
 
     // ---- Streaming y caché ----
     var streamQuality by Pref(sp, "streamq", "best")      // best | low
@@ -132,7 +152,7 @@ class AppSettings(ctx: Context) {
     var recoPerList by Pref(sp, "recoper", 14)
     var recoIncludeSaved by Pref(sp, "recosaved", false)
     var recoMode by Pref(sp, "recomode", "balanced")        // similar / balanced / discover
-    var recoSource by Pref(sp, "recosource", "all")         // all / likes / history / recent
+    var recoSource by Pref(sp, "recosource", "recent")         // all / likes / history / recent
     var recoNovelty by Pref(sp, "reconovel", "any")         // any / unseen / newArtists
     var recoOff by Pref(sp, "recooff", "")                  // secciones apagadas (ver RECO_SECTIONS)
     var recoRefreshHours by Pref(sp, "recorefresh", 12)         // horas entre actualizaciones solas (0 = solo a mano)
@@ -151,7 +171,7 @@ class AppSettings(ctx: Context) {
 
     // ---- Listas del sistema ----
     var hiddenSysLists by Pref(sp, "hidsys", "")          // ids separados por coma
-    var recentLimit by Pref(sp, "recentlim", 100)         // cuántas en "Agregadas recientemente"
+    var recentLimit by Pref(sp, "recentlim", 0)           // cuántas en "Agregadas recientemente" (0 = sin límite)
     var mostPlayedPeriod by Pref(sp, "mppref", "all")     // week | month | all
 
     // ---- Widgets y extras ----
@@ -168,6 +188,8 @@ class AppSettings(ctx: Context) {
     var stopOnSwipe by Pref(sp, "stopswipe", false)
     var autoUpdate by Pref(sp, "upd", true)
     var lastUpdateMs by Pref(sp, "lastupd", "0")
+    var onboardDone by Pref(sp, "onb_done", false)         // el asistente de bienvenida ya se completó o se salteó
+    var appUpdateAuto by Pref(sp, "appupd_auto", true)   // avisar de versiones nuevas de Arcadia (consulta liviana, como mucho 2 veces por día)
 
     // =====================================================================================
     //  ARCADIA
@@ -193,22 +215,23 @@ class AppSettings(ctx: Context) {
     var playerInfo by Pref(sp, "pinfo", "album")            // datos bajo el título: lista separada por comas (album,year,genre,trackNo)
 
     // ---- Álbumes ----
+    var albumSaveMode by Pref(sp, "albsave", "songLike")   // cuándo se guarda un álbum solo (ver AlbumSaveLogic.kt)
     var albumAutoComplete by Pref(sp, "albauto", false)     // al guardar una canción con álbum, completar el álbum solo
-    var albumAutoPlay by Pref(sp, "albplay", false)         // también al empezar a sonar una canción con álbum
+    var albumAutoPlay by Pref(sp, "albplay", true)         // también al empezar a sonar una canción con álbum
     var albumCompleteBtn by Pref(sp, "albbtn", true)        // botón "Completar álbum"
     var albumSongsMode by Pref(sp, "albsongs", "saved")     // saved (solo las que guardaste) | all (álbum completo) | both
     var albumListFilter by Pref(sp, "albfilter", "library") // library (como antes) | hearted (con ♥) | heard (escuchaste aunque sea una)
     var albumManualOrder by Pref(sp, "albmanual", "")       // claves de álbum separadas por \u0002 (orden manual)
 
     // ---- Artistas y radios ----
-    var artistProfiles by Pref(sp, "artprof", false)        // perfiles completos (foto, bio, discografía)
+    var artistProfiles by Pref(sp, "artprof", true)        // perfiles completos (foto, bio, discografía)
     var artistMode by Pref(sp, "artmode", "all")            // followed | all | both
     var radioEnabled by Pref(sp, "radioon", true)           // permitir radios (si está apagado se ocultan los botones de radio)
     var radioSmart by Pref(sp, "radiosmart", true)          // radios con filtros de coherencia
-    var radioMode by Pref(sp, "radiomode", "similar")       // artist | similar | discover
+    var radioMode by Pref(sp, "radiomode", "artist")       // artist | similar | discover
 
     // ---- Biblioteca ----
-    var azIndex by Pref(sp, "azindex", false)
+    var azIndex by Pref(sp, "azindex", true)
     var azLetters by Pref(sp, "azletters", true)            // mostrar la letra grande al arrastrar
     var azRail by Pref(sp, "azrail", true)                  // mostrar el indicador lateral
     var azStyle by Pref(sp, "azstyle", "rail")              // rail | wheel | bubble
@@ -233,7 +256,7 @@ class AppSettings(ctx: Context) {
 
     // ---- Privacidad ----
     var logHistory by Pref(sp, "loghistory", true)          // registrar reproducciones (estadísticas y Froom)
-    var lyricsAuto by Pref(sp, "lyricsauto", false)         // buscar la letra sola al abrir la tarjeta
+    var lyricsAuto by Pref(sp, "lyricsauto", true)         // buscar la letra sola al abrir la tarjeta
 
     // ---- Arcadia Froom ----
     var froomNotify by Pref(sp, "froomnotify", false)       // avisar cuando hay un resumen nuevo (solo mientras la app está activa)

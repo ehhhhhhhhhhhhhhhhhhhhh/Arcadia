@@ -31,8 +31,8 @@ object Playlists {
 
     /** ♥: agrega o quita de Favoritas. */
     suspend fun toggleLike(r: Remote) {
-        if (r.id in Store.likedIds.value) dao.removeSong(FAV_ID, r.id)
-        else { addSongs(FAV_ID, listOf(r.toSong())); AlbumAuto.onSaved(r.album, r.artist) }
+        if (r.id in Store.likedIds.value) { dao.removeSong(FAV_ID, r.id); SavedAlbums.onSongUnliked(r.album, r.artist, r.id) }
+        else { addSongs(FAV_ID, listOf(r.toSong())); AlbumAuto.onSaved(r.album, r.artist); SavedAlbums.trigger(SaveTrigger.SONG_LIKED, r.album, r.artist, r.thumb) }
     }
 
     suspend fun reorderSongs(pid: Long, vids: List<String>) {

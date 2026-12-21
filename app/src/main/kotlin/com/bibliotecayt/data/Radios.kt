@@ -41,6 +41,7 @@ object Radios {
         val out = HashSet<String>()
         Store.library.value?.forEach { if (it.artist.isNotBlank()) out.addAll(artistNames(it.artist)) }
         Catalog.followed.value.forEach { out.add(normLoose(it.name)) }
+        FavArtists.all.value.values.forEach { out.add(normLoose(it.name)) }
         return out
     }
 
