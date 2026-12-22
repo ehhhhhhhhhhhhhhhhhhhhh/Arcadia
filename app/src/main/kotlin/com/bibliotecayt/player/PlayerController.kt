@@ -146,7 +146,11 @@ object PlayerController {
         artwork = m?.mediaMetadata?.artworkUri
     }
 
-    /** Precarga las próximas canciones de streaming (URL + primeros segundos) para que saltar sea instantáneo. */
+    /**
+     * Prepara lo que viene: resuelve la URL de las próximas 2 canciones de streaming (con yt-dlp en UNA sola ejecución si las vías
+     * rápidas están caídas) y baja los primeros segundos de la siguiente. Antes solo se usaba la vía rápida: con esa vía cerrada
+     * por YouTube no se precargaba NADA y cada canción esperaba a yt-dlp desde cero.
+     */
     private fun warmNext(c: Player) {
         if (!App.settings.prefetch) return
         if (App.settings.prefetchWifiOnly && com.bibliotecayt.data.Net.isMetered()) return
@@ -154,12 +158,13 @@ object PlayerController {
         if (!com.bibliotecayt.data.NetPolicy.allowed(com.bibliotecayt.data.NetFeature.PREFETCH)) return
         val n = c.nextMediaItemIndex
         if (n == C.INDEX_UNSET) return
-        val id = c.getMediaItemAt(n).mediaId
-        if (id.startsWith("yt:")) App.scope.launch { MediaCache.prefetch(id.removePrefix("yt:")) }
-        // la siguiente a esa: solo se resuelve la URL (barato)
-        if (n + 1 < c.mediaItemCount) {
-            val id2 = c.getMediaItemAt(n + 1).mediaId
-            if (id2.startsWith("yt:")) StreamResolver.warm(id2.removePrefix("yt:"))
+        val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        val ahead = com.bibliotecayt.data.aheadIds(ids, n - 1, 2) { false }
+        if (ahead.isEmpty()) return
+        val first = ids[n].takeIf { it.startsWith("yt:") }?.removePrefix("yt:")
+        App.scope.launch {
+            StreamResolver.warmAhead(ahead)
+            if (first != null) MediaCache.prefetch(first)
         }
     }
 

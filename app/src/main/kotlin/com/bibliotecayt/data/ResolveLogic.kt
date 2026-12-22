@@ -24,16 +24,43 @@ class StrategyHealth {
     fun consecutiveFails(s: Strategy) = fails[s] ?: 0
     fun okStreak(s: Strategy) = okStreak[s] ?: 0
 
-    /** Interruptor abierto: ≥ [TRIP_AFTER] fallos seguidos y el último hace menos de [TRIP_COOLDOWN_MS]. */
-    fun tripped(s: Strategy, now: Long): Boolean =
-        (fails[s] ?: 0) >= TRIP_AFTER && now - (lastFailAt[s] ?: 0L) < TRIP_COOLDOWN_MS
+    /**
+     * Cuánto se deja descansar una vía según sus fallos seguidos: 3 min, 6, 12, 24… hasta [MAX_COOLDOWN_MS]. Una vía que YouTube
+     * cerró (0 aciertos y decenas de fallos) deja de gastar una consulta por canción, pero se vuelve a probar cada pocas horas.
+     */
+    fun cooldownMs(s: Strategy): Long {
+        val f = fails[s] ?: 0
+        if (f < TRIP_AFTER) return 0L
+        val shift = (f - TRIP_AFTER).coerceAtMost(7)
+        return minOf(TRIP_COOLDOWN_MS shl shift, MAX_COOLDOWN_MS)
+    }
 
-    companion object { const val TRIP_AFTER = 2; const val TRIP_COOLDOWN_MS = 3 * 60_000L }
+    /** Interruptor abierto: ≥ [TRIP_AFTER] fallos seguidos y el último hace menos que el enfriamiento. */
+    fun tripped(s: Strategy, now: Long): Boolean =
+        (fails[s] ?: 0) >= TRIP_AFTER && now - (lastFailAt[s] ?: 0L) < cooldownMs(s)
+
+    /** Para guardar entre sesiones (Android cierra el proceso a menudo: sin esto cada arranque volvería a pagar los fallos). */
+    fun export(): String = Strategy.values().joinToString(";") { "${it.name},${fails[it] ?: 0},${lastFailAt[it] ?: 0L}" }
+
+    fun restore(text: String, now: Long) {
+        for (part in text.split(';')) {
+            val p = part.split(',')
+            if (p.size != 3) continue
+            val s = Strategy.values().firstOrNull { it.name == p[0] } ?: continue
+            val f = p[1].toIntOrNull() ?: continue
+            val at = p[2].toLongOrNull() ?: continue
+            if (f < 0 || at > now + 60_000) continue
+            fails[s] = f; lastFailAt[s] = at
+        }
+    }
+
+    companion object { const val TRIP_AFTER = 2; const val TRIP_COOLDOWN_MS = 3 * 60_000L; const val MAX_COOLDOWN_MS = 6 * 3_600_000L }
 }
 
 object ResolvePlan {
     const val SECOND_AFTER_MS = 1_500L
     const val YTDLP_AFTER_MS = 4_000L
+    const val LAST_RESORT_MS = 3_600_000L       // «solo si todo lo anterior falló»: nunca lo dispara el reloj
     const val DEADLINE_MS = 38_000L      // yt-dlp en frío puede tardar 15-25 s: mejor esperar que fallar
 
     /**
@@ -43,23 +70,30 @@ object ResolvePlan {
      */
     fun plan(h: StrategyHealth, now: Long, ytdlpAllowed: Boolean, avoid: Set<Strategy> = emptySet()): List<PlanStep> {
         val all = if (ytdlpAllowed) listOf(Strategy.VR, Strategy.EMBED, Strategy.YTDLP) else listOf(Strategy.VR, Strategy.EMBED)
-        // «avoid» = la vía que acaba de dar una URL que NO sirvió para esta canción: se intenta al final, no primero otra vez.
-        // Si solo quedara esa vía, se usa igual (no se deja la canción sin intentos).
+        // «avoid» = la vía que acaba de dar una URL que NO sirvió para esta canción: se intenta después, no primero otra vez.
         val skip = avoid.filter { it in all }.toSet()
         val healthy = all.filter { !h.tripped(it, now) && it !in skip }
-        val down = all.filter { h.tripped(it, now) || it in skip }
-        val ordered = healthy + down
+        val avoided = all.filter { !h.tripped(it, now) && it in skip }
+        val down = all.filter { h.tripped(it, now) }
+        // Las vías «caídas» NO se lanzan solas (no gastan una consulta por canción): quedan al final con un retardo enorme y solo
+        // se usan si todo lo anterior falló. Si no queda ninguna sana, se usan igual (nunca se deja la canción sin intentos).
+        val ordered = healthy + avoided + down
         val out = ArrayList<PlanStep>()
         var delay = 0L
         for ((i, s) in ordered.withIndex()) {
-            val isDown = s in down
             val d = when {
+                s in down && (healthy.isNotEmpty() || avoided.isNotEmpty()) -> LAST_RESORT_MS
                 i == 0 -> 0L
-                isDown -> maxOf(delay, YTDLP_AFTER_MS)
+                s in avoided -> maxOf(delay, YTDLP_AFTER_MS)
                 s == Strategy.YTDLP -> maxOf(delay + 1, YTDLP_AFTER_MS)
                 else -> maxOf(delay + 1, SECOND_AFTER_MS)
             }
-            out.add(PlanStep(s, d)); delay = d
+            out.add(PlanStep(s, d)); if (d != LAST_RESORT_MS) delay = d
+        }
+        // si TODO está caído, la primera sale ya y las demás escalonadas
+        if (healthy.isEmpty() && avoided.isEmpty() && out.size > 1) {
+            var dd = 0L
+            for (k in out.indices) { dd = if (k == 0) 0L else maxOf(dd + 1, if (out[k].strategy == Strategy.YTDLP) YTDLP_AFTER_MS else SECOND_AFTER_MS); out[k] = PlanStep(out[k].strategy, dd) }
         }
         return out
     }
@@ -131,4 +165,59 @@ object ResolveStats {
     }
 
     @Synchronized fun reset() = m.clear()
+}
+
+/**
+ * Opciones de yt-dlp para obtener solo la URL de audio.
+ * IMPORTANTE: NO se fuerza ningún cliente (`player_client`). yt-dlp elige los suyos y los actualiza cuando YouTube cambia; antes se
+ * forzaba android_vr (que yt-dlp sacó de sus clientes por defecto en agosto de 2026): fallaba y luego se corría TODO otra vez, así
+ * que cada canción pagaba dos ejecuciones completas (~18 s de media).
+ * La caché de yt-dlp (el código del reproductor de YouTube) va a una carpeta propia y persistente: sin ella se vuelve a bajar.
+ */
+fun ytdlpOptions(quality: String, cacheDir: String): List<Pair<String, String?>> = listOf(
+    "--no-playlist" to null,
+    "--no-warnings" to null,
+    "--socket-timeout" to "10",
+    "--extractor-retries" to "1",
+    "--cache-dir" to cacheDir,
+    "-f" to when (quality) {
+        "low" -> "worstaudio[ext=m4a]/worstaudio"
+        "normal" -> "bestaudio[abr<=130][ext=m4a]/bestaudio[abr<=130]/bestaudio[ext=m4a]/bestaudio"
+        else -> "bestaudio[ext=m4a]/bestaudio"
+    },
+)
+
+/** Salida de `--print "%(id)s|%(urls)s"` para varias canciones: una línea «id|https://…» por canción que se pudo resolver. */
+fun parseBatchOutput(text: String): Map<String, String> {
+    val out = LinkedHashMap<String, String>()
+    for (raw in text.lineSequence()) {
+        val line = raw.trim()
+        val bar = line.indexOf('|')
+        if (bar != 11) continue
+        val id = line.substring(0, 11)
+        val url = line.substring(12)
+        if (!Regex("[A-Za-z0-9_-]{11}").matches(id) || !url.startsWith("https://") || url.contains(' ')) continue
+        out.putIfAbsent(id, url)
+    }
+    return out
+}
+
+/** Vencimiento real de la URL (parámetro expire, en segundos); si no viene, [fallbackMs] desde [now], con 5 min de margen. */
+fun urlExpiryMs(url: String, now: Long, fallbackMs: Long = 4 * 3_600_000L): Long {
+    val m = Regex("[?&]expire=(\\d{9,11})").find(url)
+    val exp = m?.groupValues?.get(1)?.toLongOrNull()?.times(1000)
+    return if (exp != null && exp > now) exp - 5 * 60_000L else now + fallbackMs
+}
+
+/** Las próximas canciones de la cola que conviene resolver por adelantado: solo de streaming (yt:), sin repetir ni las ya listas. */
+fun aheadIds(mediaIds: List<String>, currentIndex: Int, count: Int, isReady: (String) -> Boolean): List<String> {
+    val out = ArrayList<String>()
+    var i = currentIndex + 1
+    while (i < mediaIds.size && out.size < count) {
+        val m = mediaIds[i++]
+        if (!m.startsWith("yt:")) continue
+        val id = m.removePrefix("yt:")
+        if (id.length == 11 && id !in out && !isReady(id)) out.add(id)
+    }
+    return out
 }

@@ -1,3 +1,30 @@
+# Arcadia 6.3.1
+
+Basado en el diagnóstico real de un Xiaomi (Android 15): las dos vías rápidas (InnerTube VR y embebido) tenían **0 aciertos y 19 fallos** («LOGIN_REQUIRED» y «HTTP 403»: YouTube las cerró) y yt-dlp tardaba **17,8 s de media** (hasta 24,8 s). Además la precarga nunca precargaba y había cierres «por poca memoria».
+
+## Por qué yt-dlp tardaba ~18 s
+- Se lo forzaba a usar el cliente `android_vr` (que yt-dlp sacó de sus clientes por defecto en agosto de 2026). Fallaba y entonces se **corría yt-dlp otra vez completo**: cada canción pagaba dos ejecuciones. Ahora es **una sola ejecución** y yt-dlp elige y mantiene sus propios clientes.
+- yt-dlp no tenía carpeta de caché propia y volvía a bajar el código del reproductor de YouTube. Ahora usa `cache/ytdlp` (persistente).
+- `--extractor-retries 1`: no insiste en bucle.
+
+## La precarga ahora sí precarga
+- Antes usaba solo las vías rápidas (cerradas) → no resolvía ni precargaba nada. Ahora, al empezar una canción se resuelven las **2 siguientes en una sola ejecución de yt-dlp** (el arranque de Python y la página se pagan una vez) y se bajan los primeros segundos de la siguiente.
+- Tiene prioridad baja: espera su turno (hasta 90 s) y si pedís otra canción, el lote se corta y pasa la tuya.
+- Al tocar una canción, la resolución arranca **en ese instante** (con yt-dlp si hace falta), en paralelo a que el servicio se conecte.
+- La URL guarda su vencimiento real (`expire`), no un valor fijo.
+
+## Vías caídas: ya no gastan nada
+- El enfriamiento de una vía que falla crece (3 min, 6, 12… hasta 6 h) y se **guarda entre sesiones** (Android cierra el proceso seguido): una vía cerrada por YouTube deja de hacer una consulta por canción, y se vuelve a probar cada pocas horas o tras actualizar la app. Quedan como último recurso si todo lo demás falla.
+
+## Memoria («Android la cerró por poca memoria»)
+- **Nunca dos yt-dlp a la vez** (cada uno es un Python de >100 MB): antes la carrera, la precarga y las canciones abandonadas podían superponerse. Una canción que dejás de pedir ya no deja un proceso vivo.
+- Menos ejecuciones por canción (una en vez de dos).
+- Ajustes → Reproducción y audio → Notificación y segundo plano muestra ahora los pasos específicos de **Xiaomi/Redmi/POCO, Huawei/Honor, OPPO/realme/OnePlus/vivo y Samsung** (inicio automático, «sin restricciones» y candado en Recientes). Deslizar la tarjeta o «Limpiar» en MIUI/HyperOS mata la app y no se puede evitar desde el código.
+
+## Límites
+- No pude medir tiempos: no hay acceso a YouTube desde el entorno de desarrollo. Mejora esperada por lógica (una ejecución en vez de dos + caché + precarga), no por cifras.
+- La primera canción tras una búsqueda sigue dependiendo de yt-dlp (varios segundos). Las siguientes de la cola deberían estar listas.
+
 # Arcadia 6.3
 
 ## Audio: primero que cargue, después que sea rápido

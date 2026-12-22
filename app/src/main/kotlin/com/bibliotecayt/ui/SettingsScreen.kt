@@ -553,6 +553,15 @@ private fun BackgroundPage() {
     })
     SToggle("Botón ♥ en la notificación", null, s.notifLike) { s.notifLike = it }
     SectionTitle("Segundo plano")
+    // Algunos fabricantes cierran apps en segundo plano aunque Android diga «sin restricciones» (en el diagnóstico aparece como
+    // «Android la cerró por poca memoria» o «SwipeUpClean»). Lo único que ayuda es lo que se configura en SU sistema.
+    val brand = android.os.Build.MANUFACTURER.lowercase()
+    when {
+        brand in listOf("xiaomi", "redmi", "poco") -> Note("Xiaomi / Redmi / POCO (HyperOS o MIUI), tres pasos: 1) Ajustes → Aplicaciones → Permisos → Inicio automático → activar Arcadia. 2) Ajustes → Aplicaciones → Arcadia → Ahorro de batería → Sin restricciones. 3) En Recientes, mantené apretada la tarjeta de Arcadia y tocá el candado: así «Limpiar» y deslizar no la cierran.")
+        brand in listOf("huawei", "honor") -> Note("Huawei / Honor: Ajustes → Batería → Inicio de aplicaciones → Arcadia → Administrar manualmente → activar las tres opciones. Bloqueá la tarjeta en Recientes.")
+        brand in listOf("oppo", "realme", "oneplus", "vivo", "iqoo") -> Note("${android.os.Build.MANUFACTURER}: permití el inicio automático y quitá las restricciones de batería de Arcadia en Ajustes → Batería, y bloqueá la tarjeta en Recientes.")
+        brand == "samsung" -> Note("Samsung: Ajustes → Batería → Límites de uso en segundo plano → quitá Arcadia de «Apps en suspensión» y «Apps en suspensión profunda».")
+    }
     SToggle("Detener la música al deslizar la app", "Apagado: sigue sonando como Spotify", s.stopOnSwipe) { s.stopOnSwipe = it }
     SRow("Optimización de batería", "Elegí \"Sin restricciones\" para que Android no cierre la reproducción", Icons.Default.BatteryChargingFull,
         onClick = { openSettings(ctx, Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) })

@@ -27,3 +27,8 @@ Qué cambió y por qué (sin cifras: no hay dispositivo ni acceso a YouTube en e
 - Precarga y canción siguiente sin yt-dlp.
 - Manejo de errores en todas las corrutinas de fondo, wake mode de red y reanudación tras cierre del proceso.
 Para medir: Mantenimiento → Ver diagnóstico muestra aciertos, fallos y tiempo medio por vía tras usar la app un rato.
+
+## 6.3.1 — medición real (Xiaomi, Android 15) y correcciones
+Datos del diagnóstico: InnerTube VR 0/19 (LOGIN_REQUIRED), embebido 0/19 (HTTP 403), yt-dlp 17 bien / 5 fallos, media 17,8 s.
+Correcciones: una sola ejecución de yt-dlp sin forzar cliente, caché propia, resolución anticipada en lote de las 2 siguientes,
+vías caídas con enfriamiento creciente y persistente, un único yt-dlp a la vez. Volver a medir con «Ver diagnóstico» tras usar la app.
