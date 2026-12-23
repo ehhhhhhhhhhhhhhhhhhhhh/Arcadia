@@ -37,6 +37,7 @@ import com.bibliotecayt.App
 import com.bibliotecayt.data.NetPolicy
 import com.bibliotecayt.data.PHOTO_FOCUS_Y
 import com.bibliotecayt.data.PhotoFit
+import com.bibliotecayt.data.artistInitial
 import com.bibliotecayt.data.photoFit
 import com.bibliotecayt.data.scaledMs
 import java.io.File
@@ -52,8 +53,8 @@ fun Cover(model: Any?, modifier: Modifier = Modifier, radius: Dp = App.settings.
 }
 
 /**
- * Foto de una PERSONA (artista) en círculo o miniatura: no corta la cabeza (anclada arriba) y, si la foto es muy ancha
- * o muy alta, la muestra completa. Nunca deforma. Ver data/PhotoFrame.kt.
+ * Foto de una PERSONA (artista) en círculo o miniatura: siempre llena el marco (sin bandas ni bordes), anclada arriba
+ * para no cortar la cabeza y sin deformar. Ver data/PhotoFrame.kt.
  */
 @Composable
 fun PersonPhoto(model: Any?, modifier: Modifier = Modifier, radius: Dp = 500.dp) {
@@ -61,11 +62,24 @@ fun PersonPhoto(model: Any?, modifier: Modifier = Modifier, radius: Dp = 500.dp)
     val fit = photoFit(aspect)
     AsyncImage(
         model = model, contentDescription = null,
-        contentScale = if (fit == PhotoFit.FIT) ContentScale.Fit else ContentScale.Crop,
-        alignment = androidx.compose.ui.BiasAlignment(0f, if (fit == PhotoFit.FIT) 0f else PHOTO_FOCUS_Y),
+        contentScale = ContentScale.Crop,
+        alignment = androidx.compose.ui.BiasAlignment(0f, if (fit == PhotoFit.CROP_TOP) PHOTO_FOCUS_Y else 0f),
         onSuccess = { st -> val w = st.painter.intrinsicSize.width; val h = st.painter.intrinsicSize.height; if (w > 0f && h > 0f && !w.isInfinite() && !h.isInfinite()) aspect = w / h },
-        modifier = modifier.clip(RoundedCornerShape(radius)).background(MaterialTheme.colorScheme.surfaceVariant)
+        modifier = modifier.clip(RoundedCornerShape(radius))
     )
+}
+
+/** Foto real del artista; mientras no la hay (o si no existe) muestra su inicial, nunca la portada de un álbum. */
+@Composable
+fun ArtistAvatar(url: String?, name: String, modifier: Modifier = Modifier) {
+    if (!url.isNullOrBlank()) {
+        PersonPhoto(url, modifier.background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.CircleShape))
+    } else {
+        Box(
+            modifier.clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) { Text(artistInitial(name), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
 }
 
 @Composable

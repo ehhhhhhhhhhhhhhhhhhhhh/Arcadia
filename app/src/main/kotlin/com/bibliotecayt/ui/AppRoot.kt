@@ -1,6 +1,17 @@
 package com.bibliotecayt.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -244,15 +255,43 @@ fun openPlayer() { if (App.settings.playerMode == "tab") Nav.goTo("player") else
 private fun BoxScope.PlayerOverlay() {
     if (App.settings.playerMode == "tab") { if (PlayerUi.open) PlayerUi.open = false; return }
     BackHandler(enabled = PlayerUi.open) { PlayerUi.open = false }
+    val heightPx = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val dragY = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    // al volver a abrirlo siempre empieza en su sitio
+    LaunchedEffect(PlayerUi.open) { if (PlayerUi.open) dragY.snapTo(0f) }
+    // arrastrar hacia abajo cierra el reproductor; si se suelta antes del umbral, vuelve con un resorte
+    val dragMod = Modifier.pointerInput(heightPx) {
+        detectVerticalDragGestures(
+            onDragEnd = {
+                scope.launch {
+                    if (dragY.value > heightPx * 0.18f) PlayerUi.open = false
+                    else dragY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 400f))
+                }
+            },
+            onDragCancel = { scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 400f)) } },
+            onVerticalDrag = { change, delta ->
+                change.consume()
+                scope.launch { dragY.snapTo((dragY.value + delta).coerceAtLeast(0f)) }
+            }
+        )
+    }
     AnimatedVisibility(
         PlayerUi.open, Modifier.fillMaxSize(),
-        enter = slideInVertically(tween(animMs(260))) { it }, exit = slideOutVertically(tween(animMs(220))) { it }
+        enter = slideInVertically(tween(animMs(340), easing = FastOutSlowInEasing)) { it } + fadeIn(tween(animMs(200))),
+        exit = slideOutVertically(tween(animMs(260), easing = FastOutLinearInEasing)) { it } + fadeOut(tween(animMs(200)))
     ) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            PlayerTab()
-            IconButton(onClick = { PlayerUi.open = false }, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(4.dp)) {
-                Icon(Icons.Default.KeyboardArrowDown, "Cerrar el reproductor")
-            }
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    translationY = dragY.value
+                    alpha = 1f - (dragY.value / heightPx).coerceIn(0f, 1f) * 0.6f
+                }
+                .background(MaterialTheme.colorScheme.background)
+                // que los toques no lleguen a la pantalla de abajo
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+        ) {
+            PlayerTab(onClose = { PlayerUi.open = false }, dragModifier = dragMod)
         }
     }
 }
@@ -316,6 +355,8 @@ fun AppRoot() {
     val req = Nav.request
     LaunchedEffect(req) {
         if (req != null) {
+            // cualquier navegación (ir al artista, al álbum…) cierra el reproductor superpuesto
+            if (req != "player" && PlayerUi.open) PlayerUi.open = false
             tabs.firstOrNull { it.key == req }?.let { go(it, false) }
             Nav.request = null
         }

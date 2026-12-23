@@ -188,3 +188,6 @@ data class ImportMark(
 
 /** Vínculo "clave de biblioteca → edición de YouTube Music" (columnas de album_cache). No es una tabla: solo el resultado de una consulta. */
 data class AlbumLink(val ref: String, val browseId: String)
+
+/** Resultado de consulta (no es tabla): foto real guardada de un artista. */
+data class ArtistThumb(val ref: String, val thumb: String?)

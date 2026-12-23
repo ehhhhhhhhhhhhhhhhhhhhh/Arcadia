@@ -11,9 +11,10 @@ class PhotoFrameTest {
         assertEquals(PhotoFit.CROP_TOP, photoFit(1.5f))      // 3:2
     }
 
-    @Test fun extremeShapesAreShownWhole() {
-        assertEquals(PhotoFit.FIT, photoFit(2.4f))           // banner
-        assertEquals(PhotoFit.FIT, photoFit(0.4f))           // cuerpo entero
+    @Test fun extremeShapesStillFillTheFrame() {
+        assertEquals(PhotoFit.CROP_CENTER, photoFit(2.4f))   // banner: centrado
+        assertEquals(PhotoFit.CROP_TOP, photoFit(0.4f))      // cuerpo entero: arriba (cara)
+        PhotoFit.values().forEach { assertTrue(it == PhotoFit.CROP_TOP || it == PhotoFit.CROP_CENTER) }
     }
 
     @Test fun unknownAspectIsSafe() {

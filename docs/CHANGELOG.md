@@ -1,3 +1,31 @@
+# Arcadia 6.3.2
+
+Reproductor superpuesto, perfil de artista, fotos de artistas y descargas. **No se compiló ni se probó en un celular** (en este entorno no hay Android SDK); lo verificado son las 410 pruebas de la lógica pura y las comprobaciones estáticas.
+
+## Reproductor superpuesto
+- Respeta la cámara y la barra superior (zonas seguras del sistema + recorte de pantalla). El botón de cerrar ahora está en el encabezado, ya no flota encima.
+- Se cierra arrastrando hacia abajo (umbral ~18 % de la pantalla; si no llega, vuelve con un resorte) y al tocar atrás. Los toques ya no «atraviesan» a la pantalla de abajo.
+- Los botones de **artista** y **álbum** funcionaban «detrás» del reproductor (que seguía abierto). Ahora cualquier navegación lo cierra. Si el artista o el álbum no están en tu biblioteca, se busca y se abre su perfil de YouTube Music.
+- Animaciones: carátula con cambio suave y «respiración» al pausar/reproducir, título y artista con deslizamiento, play con cambio de icono, botones con efecto de pulsación, corazón con rebote, cola con entrada animada. Respetan la velocidad de animación de Ajustes.
+
+## Perfil de artista (rediseño)
+- Foto panorámica arriba, sin bordes, con «volver» a la izquierda y los tres puntos a la derecha.
+- Nombre, seguidores y un botón «Seguir» discreto a la derecha del nombre. Reproducir y Aleatorio, chicos, debajo. La descripción del artista ocupa el lugar de los botones grandes.
+- Dos secciones: **Canciones** (la del artista; se abre sola) y **Tus canciones**. Sin conexión o sin perfil, y si tenés canciones suyas, abre directo en «Tus canciones».
+- «Mostrar todas» trae todas las canciones del artista en orden de popularidad.
+- La discografía (álbumes, sencillos y EP) se completa sola y se desliza hacia el costado, si el modo de consumo permite artistas.
+
+## Fotos de artistas
+- Las fotos de la lista de artistas y del encabezado ya no son la portada de un álbum: son las reales del perfil de YouTube Music (se guardan en el teléfono, se piden de a una en segundo plano). Mientras no hay foto se ve la inicial del artista.
+- Las fotos llenan el círculo siempre (sin bandas ni bordes), ancladas arriba para no cortar la cabeza.
+
+## Descargas
+- yt-dlp en las descargas usa la misma caché propia y persistente que el reproductor, y un tiempo de espera de red de 20 s.
+- Si una descarga falla ahora aparece un aviso con la canción y el motivo (antes fallaba en silencio y la marca de «descargada» simplemente no aparecía). El detalle completo sigue en Descargas.
+- El estado «Descargada / faltan N» del artista se ve centrado y con margen.
+- **Canciones descargadas que no suenan:** si el archivo no se puede leer (borrado, carpeta sin permiso, archivo dañado), antes se saltaba la canción. Ahora, con conexión y «Escuchar en la nube» permitido, suena en línea (una vez por canción) y avisa. El error real queda en Ver diagnóstico («Archivo descargado no reproducible (código)»). Limitación: sin ese diagnóstico no puedo saber la causa exacta del reporte; si no hay conexión, la canción sigue sin poder sonar.
+- Limitación: no pude reproducir el fallo original de las descargas desde aquí. Si siguen fallando, el aviso nuevo dice el motivo exacto: mandámelo.
+
 # Arcadia 6.3.1
 
 Basado en el diagnóstico real de un Xiaomi (Android 15): las dos vías rápidas (InnerTube VR y embebido) tenían **0 aciertos y 19 fallos** («LOGIN_REQUIRED» y «HTTP 403»: YouTube las cerró) y yt-dlp tardaba **17,8 s de media** (hasta 24,8 s). Además la precarga nunca precargaba y había cierres «por poca memoria».

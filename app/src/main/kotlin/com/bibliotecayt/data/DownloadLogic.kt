@@ -53,3 +53,12 @@ fun backoffMs(attempt: Int, progressive: Boolean): Long {
     repeat((attempt - 1).coerceAtLeast(0)) { ms *= 3 }
     return min(60_000L, ms)
 }
+
+
+/** Resumen corto y legible del motivo por el que falló una descarga (la última línea útil de yt-dlp, sin «ERROR:» ni el id). */
+fun downloadErrorSummary(message: String?): String {
+    val line = (message ?: "").lines().map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: return "motivo desconocido"
+    var t = line.removePrefix("ERROR:").trim().replace(Regex("^\\[[^\\]]+\\]\\s*[A-Za-z0-9_-]{11}:\\s*"), "")
+    if (t.isEmpty()) t = line
+    return if (t.length > 90) t.take(87) + "…" else t
+}

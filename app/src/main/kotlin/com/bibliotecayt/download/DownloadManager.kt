@@ -184,6 +184,9 @@ object DownloadManager {
                 if (info != null) req.addOption("--load-info-json", info.absolutePath)
                 req.addOption("--no-playlist")
                 req.addOption("--no-mtime")
+                req.addOption("--socket-timeout", "20")
+                // misma carpeta de caché propia y persistente que usa el reproductor (si no, yt-dlp puede no tener dónde guardarla)
+                req.addOption("--cache-dir", File(App.instance.cacheDir, "ytdlp").apply { mkdirs() }.absolutePath)
                 req.addOption("-N", "4")
                 req.addOption("--retries", App.settings.dlRetries.toString())
                 if (App.settings.dlLimitRate != "0") req.addOption("--limit-rate", App.settings.dlLimitRate)
@@ -299,10 +302,13 @@ object DownloadManager {
             if (!j.isVideo) com.bibliotecayt.data.AlbumAuto.onSaved(info?.album ?: j.album, j.artist)   // completa el álbum solo (si está activado)
             patch(j.id) { it.copy(status = Status.DONE, progress = 1f) }
         } catch (e: Throwable) {
+            val wasCanceled = _jobs.value.firstOrNull { it.id == j.id }?.status == Status.CANCELED
             patch(j.id) {
                 if (it.status == Status.CANCELED) it
                 else it.copy(status = Status.ERROR, error = (e.message ?: "Error desconocido").trim().takeLast(300))
             }
+            // que el fallo no pase en silencio: se avisa qué canción y por qué (el detalle completo está en Descargas)
+            if (!wasCanceled) com.bibliotecayt.data.toast("No se pudo descargar «${j.title}»: ${com.bibliotecayt.data.downloadErrorSummary(e.message)}")
         } finally {
             tmp.deleteRecursively()
             pump()

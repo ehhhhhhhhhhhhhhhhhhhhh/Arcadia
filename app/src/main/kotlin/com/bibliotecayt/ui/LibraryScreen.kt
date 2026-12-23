@@ -82,7 +82,7 @@ fun DetailHeader(
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onMenu) { Icon(Icons.Default.MoreVert, "Opciones") }
         }
-        if (round) PersonPhoto(cover, Modifier.fillMaxWidth(0.5f).aspectRatio(1f), 500.dp)
+        if (round) ArtistAvatar(cover as? String, title, Modifier.fillMaxWidth(0.5f).aspectRatio(1f))
         else Cover(cover, Modifier.fillMaxWidth(0.6f).aspectRatio(if (s.coverRatio == "r43") 4f / 3f else 1f))
         Text(title, Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp), style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -557,12 +557,14 @@ private fun ArtistsList() {
     val all by Store.artists.collectAsState()
     val followed by Catalog.followed.collectAsState()
     val favs by FavArtists.all.collectAsState()
+    val photos by ArtistPhotos.all.collectAsState()
+    LaunchedEffect(Unit) { ArtistPhotos.seed() }
     var q by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     val sort = s.artistSort
     // los modos (solo seguidos / todos / ambos separados) dependen de los perfiles de artista
     val mode = if (s.artistProfiles) s.artistMode else "all"
-    val view by produceState(ArtistView(emptyList(), emptyList()), all, followed, favs, q, sort, mode) {
+    val view by produceState(ArtistView(emptyList(), emptyList()), all, followed, favs, photos, q, sort, mode) {
         if (q.isNotEmpty()) delay(150)
         value = withContext(Dispatchers.Default) {
             val n = norm(q)
@@ -573,7 +575,7 @@ private fun ArtistsList() {
             fun entry(k: String): ArtistEntry? {
                 val l = byKey[k]; val f = fol[k]; val fv = favs[k]
                 val name = l?.name ?: f?.name ?: fv?.name ?: return null
-                return ArtistEntry(k, name, fv?.thumb ?: f?.thumb ?: l?.cover, l?.songs?.size ?: 0, l?.albumCount ?: 0, l, f?.browseId ?: fv?.browseId, f != null)
+                return ArtistEntry(k, name, realArtistPhoto(fv?.thumb, f?.thumb, photos[k]), l?.songs?.size ?: 0, l?.albumCount ?: 0, l, f?.browseId ?: fv?.browseId, f != null)
             }
             fun build(keys: List<String>): List<ArtistEntry> {
                 val es = keys.mapNotNull { entry(it) }.filter { q.isBlank() || norm(it.name).contains(n) }
@@ -630,7 +632,8 @@ private fun ArtistRow(e: ArtistEntry) {
     val open = { UiState.artistKey = if (e.local == null && e.browseId != null) remoteArtistKey(e.name, e.browseId) else e.key }
     Row(Modifier.fillMaxWidth().tap(open, { dlg = 1 }).padding(horizontal = 16.dp, vertical = rowVPad() + 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        PersonPhoto(e.cover, Modifier.size(rowThumb() + 8.dp), 500.dp)
+        ArtistAvatar(e.cover as? String, e.name, Modifier.size(rowThumb() + 8.dp))
+        LaunchedEffect(e.name, e.cover) { if (e.cover == null) ArtistPhotos.request(e.name) }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             val sub = buildList {
@@ -677,11 +680,14 @@ fun ArtistDetail(key: String, onBack: () -> Unit) {
     var dlg by remember { mutableIntStateOf(0) }
     val sel = remember { Selection() }
     BackHandler(sel.active) { sel.clear() }
+    val photos by ArtistPhotos.all.collectAsState()
+    val photo = realArtistPhoto(photos[key], photos[norm(a.name)])
+    LaunchedEffect(a.name) { ArtistPhotos.seed(); if (photo == null) ArtistPhotos.request(a.name) }
     Column(Modifier.fillMaxSize()) {
         if (sel.active) SelectionBar(sel, a.songs)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             item(key = "header") {
-                DetailHeader(a.cover, a.name, "${a.songs.size} canciones · ${fmtLong(a.seconds)}", onBack, { dlg = 1 },
+                DetailHeader(photo, a.name, "${a.songs.size} canciones · ${fmtLong(a.seconds)}", onBack, { dlg = 1 },
                     onPlay = { playList(a.songs, 0) }, onShuffle = { playList(a.songs, 0, true) }, round = true) { DownloadStatus(a.songs) }
             }
             if (mine.isNotEmpty()) {

@@ -61,4 +61,11 @@ class DownloadLogicTest {
         assertEquals(1_000L, backoffMs(3, false))
         assertEquals(5_000L, backoffMs(0, true))
     }
+
+    @Test fun errorSummaryIsShortAndReadable() {
+        assertEquals("Sign in to confirm your age", downloadErrorSummary("x\nERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm your age"))
+        assertEquals("motivo desconocido", downloadErrorSummary(null))
+        assertEquals("motivo desconocido", downloadErrorSummary("  \n "))
+        assertTrue(downloadErrorSummary("ERROR: " + "a".repeat(300)).length <= 90)
+    }
 }

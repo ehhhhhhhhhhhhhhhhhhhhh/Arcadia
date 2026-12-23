@@ -32,7 +32,11 @@ import com.bibliotecayt.R
 import com.bibliotecayt.widget.PlayerWidgets
 import com.bibliotecayt.data.FailKind
 import com.bibliotecayt.data.Net
+import com.bibliotecayt.data.CrashLog
 import com.bibliotecayt.data.NetBlocked
+import com.bibliotecayt.data.NetFeature
+import com.bibliotecayt.data.NetPolicy
+import com.bibliotecayt.data.Security
 import com.bibliotecayt.data.RecoverAction
 import com.bibliotecayt.data.StallVerdict
 import com.bibliotecayt.data.OFFLINE_GIVEUP_MS
@@ -63,6 +67,7 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + com.bibliotecayt.data.CrashLog.handler)
     private val handler = Handler(Looper.getMainLooper())
     private val retries = HashMap<String, Int>()
+    private val localFallback = HashSet<String>()     // descargadas que no se pudieron leer y ya se pasaron a reproducir en línea
     private var recoverPending: Runnable? = null   // reintento programado (con espera); se cancela al cambiar de canción
     private var bufferingSince = 0L                // desde cuándo carga (reloj del sistema)
     private var lastProgressAt = 0L                // última vez que el buffer creció
@@ -154,6 +159,10 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                // Si falla una canción DESCARGADA queda el motivo real en el diagnóstico (Ajustes > Copia y mantenimiento > Ver diagnóstico)
+                if (player.currentMediaItem?.mediaId?.startsWith("yt:") == false) {
+                    CrashLog.record("Archivo descargado no reproducible (${error.errorCodeName})", error)
+                }
                 // Si fue el modo de consumo el que no dejó conectar, no se reintenta ni se salta de canción: se avisa y se pausa.
                 val blocked = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<NetBlocked>().firstOrNull()
                 if (blocked != null) {
@@ -295,6 +304,20 @@ class PlaybackService : MediaSessionService() {
         val title = item.mediaMetadata.title?.toString() ?: ""
         val s = App.settings
         val online = Net.hasNetwork()
+        // Una canción descargada cuyo archivo no se puede leer (borrado, carpeta sin permiso, archivo dañado) no se salta:
+        // si hay conexión y se permite escuchar en la nube, suena en línea (una sola vez por canción) y se avisa.
+        if (!id.startsWith("yt:")) {
+            val vid = item.mediaMetadata.extras?.getString("vid").orEmpty()
+            if (Security.isVideoId(vid) && online && NetPolicy.allowed(NetFeature.STREAM) && localFallback.add(id)) {
+                PlaybackStatus.info("No se pudo leer el archivo descargado. La reproduzco en línea.")
+                com.bibliotecayt.data.toast("No se pudo leer el archivo descargado. La reproduzco en línea.")
+                val idx = player.currentMediaItemIndex
+                player.replaceMediaItem(idx, item.buildUpon().setMediaId("yt:$vid").setUri("ytstream:$vid").build())
+                StreamResolver.warm(vid)
+                player.prepare()
+                return
+            }
+        }
         val kind = when {
             !id.startsWith("yt:") -> FailKind.LOCAL_FILE
             !online && kindIn != FailKind.BAD_DATA -> FailKind.NETWORK

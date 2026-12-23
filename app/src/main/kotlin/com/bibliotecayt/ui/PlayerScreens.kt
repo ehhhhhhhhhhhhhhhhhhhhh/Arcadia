@@ -1,7 +1,25 @@
 package com.bibliotecayt.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -12,6 +30,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,6 +45,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -132,8 +152,11 @@ private fun Modifier.playerBackground(mode: String, source: String, intensity: F
 
 // ---------------- Reproductor (es una pestaña) ----------------
 @Composable
-fun PlayerTab() {
+fun PlayerTab(onClose: (() -> Unit)? = null, dragModifier: Modifier = Modifier) {
     val s = App.settings
+    // Superpuesto: ocupa TODA la pantalla (también detrás de la barra de estado y la cámara), así que el contenido se corre para no
+    // quedar debajo de la cámara, la barra superior, la barra de gestos ni los bordes redondeados. En modo pestaña ya lo hace la app.
+    val insets = if (onClose != null) WindowInsets.systemBars.union(WindowInsets.displayCutout) else WindowInsets(0, 0, 0, 0)
     if (!PlayerController.hasItem) {
         EmptyHint("No hay nada sonando.\nElegí una canción en tu biblioteca o en Buscar.")
         return
@@ -182,9 +205,10 @@ fun PlayerTab() {
     val fgDim = fg.copy(alpha = 0.7f)
 
     Box(Modifier.fillMaxSize().playerBackground(bgMode, bgSource, s.playerBgIntensity / 100f, shownTones, themeBg)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(48.dp))
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(insets).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(dragModifier), verticalAlignment = Alignment.CenterVertically) {
+                if (onClose != null) PressIconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Cerrar el reproductor", Modifier.size(30.dp), tint = fg) }
+                else Spacer(Modifier.width(48.dp))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Reproduciendo", textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge, color = fgDim)
                     // Ajustes → Ahorro de datos y batería: contador discreto de los datos móviles gastados hoy
@@ -195,23 +219,45 @@ fun PlayerTab() {
                             style = MaterialTheme.typography.labelSmall, color = if (over) Color(0xFFFFB4AB) else fgDim.copy(alpha = 0.6f))
                     }
                 }
-                IconButton(onClick = { menu = 1 }) { Icon(Icons.Default.MoreVert, "Más opciones", tint = fg) }
+                PressIconButton(onClick = { menu = 1 }) { Icon(Icons.Default.MoreVert, "Más opciones", tint = fg) }
             }
             // Portada a todo el ancho
             val pad = when (s.playerArt) { "small" -> 72.dp; "medium" -> 40.dp; else -> 16.dp }
-            Cover(PlayerController.artwork, Modifier.fillMaxWidth().padding(horizontal = pad).aspectRatio(1f), s.playerRadius.dp)
+            val coverScale = animateFloatAsState(if (PlayerController.isPlaying) 1f else 0.93f, softSpring(), label = "coverScale")
+            AnimatedContent(
+                targetState = PlayerController.artwork,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = pad).aspectRatio(1f).graphicsLayer { scaleX = coverScale.value; scaleY = coverScale.value }.then(dragModifier),
+                transitionSpec = {
+                    (fadeIn(tween(animMs(360))) + scaleIn(initialScale = 0.9f, animationSpec = tween(animMs(360), easing = FastOutSlowInEasing))) togetherWith
+                        (fadeOut(tween(animMs(220))) + scaleOut(targetScale = 1.04f, animationSpec = tween(animMs(220))))
+                },
+                label = "cover"
+            ) { art -> Cover(art, Modifier.fillMaxSize(), s.playerRadius.dp) }
             Spacer(Modifier.height(18.dp))
 
             // Título, artista (toque: abre su pestaña si está en tu biblioteca), ♥ y descarga
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(PlayerController.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(PlayerController.artist, Modifier.clickable { openArtistFromPlayer(PlayerController.artist) }.padding(vertical = 2.dp),
-                        style = MaterialTheme.typography.titleMedium, color = fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // al cambiar de canción, título y artista se deslizan y se funden (sin animar el resto de la pantalla)
+                    AnimatedContent(
+                        targetState = NowInfo(PlayerController.title, PlayerController.artist),
+                        transitionSpec = {
+                            (slideInVertically(tween(animMs(300), easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(animMs(260)))) togetherWith
+                                (slideOutVertically(tween(animMs(200))) { -it / 4 } + fadeOut(tween(animMs(160))))
+                        },
+                        label = "nowInfo"
+                    ) { now ->
+                        Column {
+                            Text(now.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            // Artista: toque = ir a su perfil (en tu biblioteca o, si no está, en YouTube Music)
+                            Text(now.artist, Modifier.clip(RoundedCornerShape(6.dp)).clickable { openArtistFromPlayer(now.artist) }.padding(vertical = 4.dp, horizontal = 2.dp),
+                                style = MaterialTheme.typography.titleMedium, color = fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                     // Datos bajo el título: los que se eligieron en Ajustes → Canciones (álbum, año, género, pista)
                     val infoFields = parseFields(s.playerInfo, PLAYER_INFO_IDS)
                     if ("album" in infoFields && PlayerController.album.isNotBlank())
-                        Text(PlayerController.album, Modifier.clickable { openAlbumFromPlayer(PlayerController.artist, PlayerController.album) },
+                        Text(PlayerController.album, Modifier.clip(RoundedCornerShape(6.dp)).clickable { openAlbumFromPlayer(PlayerController.artist, PlayerController.album) }.padding(vertical = 3.dp, horizontal = 2.dp),
                             style = MaterialTheme.typography.bodyMedium, color = fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val extraInfo = playerInfoLine(infoFields, song.year, song.genre, song.track?.trackNo ?: 0)
                     if (extraInfo.isNotBlank())
@@ -242,23 +288,27 @@ fun PlayerTab() {
             Spacer(Modifier.height(6.dp))
 
             // Controles a todo el ancho
+            val accent = MaterialTheme.colorScheme.primary.takeIf { !useCover } ?: Color(0xFF7CFFB2)
+            val shuffleTint by animateColorAsState(if (PlayerController.shuffle) accent else fgDim, tween(animMs(220)), label = "shuffleTint")
+            val repeatTint by animateColorAsState(if (PlayerController.repeatMode == Player.REPEAT_MODE_OFF) fgDim else accent, tween(animMs(220)), label = "repeatTint")
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { PlayerController.toggleShuffle() }) {
-                    Icon(Icons.Default.Shuffle, "Aleatorio", tint = if (PlayerController.shuffle) MaterialTheme.colorScheme.primary.takeIf { !useCover } ?: Color(0xFF7CFFB2) else fgDim)
-                }
-                IconButton(onClick = { Haptics.fire("player"); PlayerController.prev() }) { Icon(Icons.Default.SkipPrevious, "Anterior", Modifier.size(38.dp), tint = fg) }
+                PressIconButton(onClick = { PlayerController.toggleShuffle() }) { Icon(Icons.Default.Shuffle, "Aleatorio", tint = shuffleTint) }
+                PressIconButton(onClick = { Haptics.fire("player"); PlayerController.prev() }) { Icon(Icons.Default.SkipPrevious, "Anterior", Modifier.size(38.dp), tint = fg) }
                 if (s.seekButtons) SeekBtn(false, s.seekSeconds, fg)
-                FilledIconButton(onClick = { Haptics.fire("player"); PlayerController.toggle() }, modifier = Modifier.size(72.dp),
+                val playSrc = remember { MutableInteractionSource() }
+                FilledIconButton(onClick = { Haptics.fire("player"); PlayerController.toggle() }, modifier = Modifier.size(72.dp).pressScale(playSrc, 0.9f), interactionSource = playSrc,
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (useCover) Color.White else MaterialTheme.colorScheme.primary,
                         contentColor = if (useCover) Color.Black else MaterialTheme.colorScheme.onPrimary)) {
-                    Icon(if (PlayerController.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play/Pausa", Modifier.size(40.dp))
+                    AnimatedContent(
+                        targetState = PlayerController.isPlaying,
+                        transitionSpec = { (scaleIn(tween(animMs(180)), initialScale = 0.6f) + fadeIn(tween(animMs(160)))) togetherWith (scaleOut(tween(animMs(120)), targetScale = 0.6f) + fadeOut(tween(animMs(100)))) },
+                        label = "playPause"
+                    ) { playing -> Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play/Pausa", Modifier.size(40.dp)) }
                 }
                 if (s.seekButtons) SeekBtn(true, s.seekSeconds, fg)
-                IconButton(onClick = { Haptics.fire("player"); PlayerController.next() }) { Icon(Icons.Default.SkipNext, "Siguiente", Modifier.size(38.dp), tint = fg) }
-                IconButton(onClick = { PlayerController.cycleRepeat() }) {
-                    val m = PlayerController.repeatMode
-                    Icon(if (m == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repetir",
-                        tint = if (m == Player.REPEAT_MODE_OFF) fgDim else (MaterialTheme.colorScheme.primary.takeIf { !useCover } ?: Color(0xFF7CFFB2)))
+                PressIconButton(onClick = { Haptics.fire("player"); PlayerController.next() }) { Icon(Icons.Default.SkipNext, "Siguiente", Modifier.size(38.dp), tint = fg) }
+                PressIconButton(onClick = { PlayerController.cycleRepeat() }) {
+                    Icon(if (PlayerController.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repetir", tint = repeatTint)
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -286,8 +336,8 @@ fun PlayerTab() {
                 // toque: radio en el modo predeterminado; mantener apretado: elegir el tipo de radio
                 if (vid.length == 11 && Radios.enabled) Box(Modifier.size(48.dp).tap({ Radios.startSong(vid, song.title, song.artist) }, { menu = 7 }),
                     contentAlignment = Alignment.Center) { Icon(Icons.Default.Radio, "Radio (mantené apretado para elegir el tipo)", tint = fgDim) }
-                IconButton(onClick = { info = true }) { Icon(Icons.Default.Info, "Información", tint = fgDim) }
-                IconButton(onClick = { showQueue = true }) { Icon(Icons.Default.QueueMusic, "Cola", tint = fg) }
+                PressIconButton(onClick = { info = true }) { Icon(Icons.Default.Info, "Información", tint = fgDim) }
+                PressIconButton(onClick = { showQueue = true }) { Icon(Icons.Default.QueueMusic, "Cola", tint = fg) }
             }
 
             // Tarjeta de letra
@@ -297,21 +347,66 @@ fun PlayerTab() {
             }
         }
 
-        if (showQueue) QueueScreen { showQueue = false }
+        // la cola se abre deslizándose desde abajo y se cierra igual (antes aparecía de golpe)
+        androidx.compose.animation.AnimatedVisibility(
+            showQueue, Modifier.fillMaxSize(),
+            enter = slideInVertically(tween(animMs(300), easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(animMs(220))),
+            exit = slideOutVertically(tween(animMs(220))) { it / 2 } + fadeOut(tween(animMs(180)))
+        ) { QueueScreen(insets) { showQueue = false } }
     }
 
     if (menu != 0) LibSongDialogs(song, menu, { menu = it }, null, null)
     if (info) SongInfoDialog(song) { info = false }
 }
 
+/**
+ * Artista del reproductor: cierra el reproductor superpuesto (antes la pantalla del artista se abría DETRÁS y parecía que el botón no
+ * hacía nada) y abre el perfil: el de tu biblioteca o, si todavía no está, el de YouTube Music.
+ */
 private fun openArtistFromPlayer(artist: String) {
-    val key = norm(artist)
-    if (Store.artists.value?.any { it.key == key } == true) Nav.openArtist(key) else toast("Ese artista todavía no está en tu biblioteca")
+    if (artist.isBlank()) return
+    val keys = Store.artists.value?.map { it.key }?.toSet().orEmpty()
+    PlayerUi.open = false
+    matchArtistKey(keys, artist, ::norm)?.let { Nav.openArtist(it); return }
+    val name = artistCandidates(artist).first()
+    App.scope.launch {
+        try {
+            toast("Buscando a $name…")
+            val hits = withContext(Dispatchers.IO) { InnerTube.searchArtists(name) }
+            val best = hits.firstOrNull { norm(it.name) == norm(name) } ?: hits.firstOrNull()
+            if (best != null) Nav.openRemoteArtist(best.name, best.browseId) else toast("No encontré a ese artista")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: NetBlocked) { toast(e.message ?: "Conexión no permitida por el modo de consumo") }
+        catch (e: Exception) { toast("No se pudo buscar al artista. Probá de nuevo con conexión.") }
+    }
 }
 
+/** Álbum del reproductor: igual que el artista; si no está en tu biblioteca se busca en YouTube Music. */
 private fun openAlbumFromPlayer(artist: String, album: String) {
-    val key = norm(artist) + "\u0001" + norm(album)
-    if (Store.albums.value?.any { it.key == key } == true) Nav.openAlbum(key) else toast("Ese álbum todavía no está en tu biblioteca")
+    if (album.isBlank()) return
+    val keys = Store.albums.value?.map { it.key }?.toSet().orEmpty()
+    PlayerUi.open = false
+    matchAlbumKey(keys, artist, album, ::norm)?.let { Nav.openAlbum(it); return }
+    openAlbumByName(album, artistCandidates(artist).firstOrNull() ?: artist)
+}
+
+/** Lo que cambia con cada canción y se anima como una unidad. */
+private data class NowInfo(val title: String, val artist: String)
+
+private fun <T> softSpring(): FiniteAnimationSpec<T> = if (animMs(100) > 0) spring(dampingRatio = 0.6f, stiffness = 180f) else snap()
+private fun <T> popSpring(): FiniteAnimationSpec<T> = if (animMs(100) > 0) spring(dampingRatio = 0.5f, stiffness = 600f) else snap()
+
+/** Rebote al apretar: el botón se achica y vuelve con un resorte (no recompone: solo transforma la capa). */
+private fun Modifier.pressScale(source: MutableInteractionSource, pressedScale: Float = 0.84f): Modifier = composed {
+    val pressed by source.collectIsPressedAsState()
+    val sc = animateFloatAsState(if (pressed) pressedScale else 1f, popSpring(), label = "press")
+    graphicsLayer { scaleX = sc.value; scaleY = sc.value }
+}
+
+@Composable
+private fun PressIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    IconButton(onClick, modifier.pressScale(src), interactionSource = src, content = content)
 }
 
 @Composable
@@ -332,6 +427,14 @@ private fun NowHeart(song: LibSong) {
     val on = song.videoId in liked
     val r = remember(song.videoId, song.title) { song.toRemote() }
     var pick by remember { mutableStateOf(false) }
+    // «pop» al marcar ♥ (no al abrir la pantalla con la canción ya marcada) y el color se funde
+    val pop = remember { Animatable(1f) }
+    var shown by remember { mutableStateOf(on) }
+    LaunchedEffect(on) {
+        if (on && !shown && animMs(100) > 0) { pop.snapTo(0.5f); pop.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 380f)) }
+        shown = on
+    }
+    val heartTint by animateColorAsState(if (on) Color(0xFFFF4D8D) else Color.White.copy(alpha = 0.85f), tween(animMs(200)), label = "heart")
     Box(Modifier.size(48.dp).tap({
         when (App.settings.heartAction) {
             "pick" -> pick = true
@@ -341,7 +444,7 @@ private fun NowHeart(song: LibSong) {
         }
     }, { pick = true }), contentAlignment = Alignment.Center) {
         Icon(if (on) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Me gusta",
-            tint = if (on) Color(0xFFFF4D8D) else Color.White.copy(alpha = 0.85f), modifier = Modifier.size(28.dp))
+            tint = heartTint, modifier = Modifier.size(28.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value })
     }
     if (pick) AddToPlaylistDialog(listOf(r.toSong())) { pick = false }
 }
@@ -390,7 +493,7 @@ private fun PlaybackBanner(fg: Color) {
 
 // ---------------- letra (la tarjeta está en LyricsCard.kt) y cola ----------------
 @Composable
-private fun QueueScreen(onClose: () -> Unit) {
+private fun QueueScreen(insets: WindowInsets, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     // Copia local de la cola con identificadores estables (ver data/QueueMirror.kt): mover o quitar canciones muy seguido
     // no se pisa con los avisos atrasados del servicio, y la fila que arrastrás no cambia de identidad a mitad del gesto.
@@ -420,7 +523,7 @@ private fun QueueScreen(onClose: () -> Unit) {
     LaunchedEffect(nearEnd, rows.size) { if (nearEnd && !PlayerController.extending && reorder.key == null) PlayerController.loadMore() }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
                 Text("Cola (${rows.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)

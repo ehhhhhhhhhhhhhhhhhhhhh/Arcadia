@@ -108,6 +108,7 @@ interface TrackDao {
     @Query("DELETE FROM artist_cache") suspend fun clearArtistCache()
     @Query("SELECT * FROM followed_artists ORDER BY followedAt DESC") fun followedFlow(): Flow<List<FollowedArtist>>
     @Query("SELECT * FROM followed_artists") suspend fun followedOnce(): List<FollowedArtist>
+    @Query("SELECT ref, thumb FROM artist_cache WHERE thumb IS NOT NULL AND thumb != ''") suspend fun artistThumbs(): List<ArtistThumb>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putFollowed(a: FollowedArtist)
     @Query("DELETE FROM followed_artists WHERE ref = :ref") suspend fun unfollow(ref: String)
 
