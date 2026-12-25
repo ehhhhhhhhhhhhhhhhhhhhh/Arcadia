@@ -21,17 +21,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import com.bibliotecayt.App
 import com.bibliotecayt.data.SplashLogic
 
 /**
- * Animación de entrada: las barras del logo se encienden una tras otra y el logo se acerca hasta atravesar la pantalla.
+ * Animación de entrada (~1,4 s): las barras del logo se encienden una tras otra, quedan encendidas y el logo se acerca hasta atravesar la pantalla.
  * La app se compone DEBAJO desde el segundo cuadro, así que carga mientras esto se anima y no se agrega espera.
  * Solo en un arranque nuevo (no al girar la pantalla) y solo si las animaciones están activadas.
  */
 @Composable
 fun LaunchSplashHost(content: @Composable () -> Unit) {
     var played by rememberSaveable { mutableStateOf(false) }
-    val play = remember { SplashLogic.shouldPlay(animMs(100), played) }
+    val play = remember { SplashLogic.shouldPlay(animMs(100), played, App.settings.splashAnim) }
     if (!play) { content(); return }
 
     // Primer cuadro: solo el cartel (aparece al instante, igual que la pantalla de arranque del sistema). Desde el segundo, la app.
@@ -58,7 +59,7 @@ private fun LaunchSplash(onDone: () -> Unit) {
     }
     Box(
         Modifier.fillMaxSize()
-            // mientras dura (menos de un segundo) los toques no pasan a la pantalla de abajo
+            // mientras dura, los toques no pasan a la pantalla de abajo (que todavía no se ve)
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -82,7 +83,8 @@ private fun LaunchSplash(onDone: () -> Unit) {
                     if (p > 0f) drawRoundRect(BarColors[i].copy(alpha = alpha * p * (if (centre) 0.35f else 0.2f)),
                         Offset(x0 - w * 0.35f, mid - h / 2f - w * 0.2f), Size(w * 1.7f, h + w * 0.4f), CornerRadius(w))
                     val color = lerp(BarColors[i], Color.White, p * (if (centre) 0.5f else 0.4f))
-                    drawRoundRect(color.copy(alpha = alpha), Offset(x0, mid - h / 2f), Size(w, h), CornerRadius(w / 2f))
+                    // apagada hasta que le toca, y después queda encendida
+                    drawRoundRect(color.copy(alpha = alpha * SplashLogic.presence(i, ms)), Offset(x0, mid - h / 2f), Size(w, h), CornerRadius(w / 2f))
                 }
             }
         }

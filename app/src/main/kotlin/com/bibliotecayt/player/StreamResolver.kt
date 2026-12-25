@@ -23,6 +23,9 @@ import com.bibliotecayt.data.Strategy
 import com.bibliotecayt.data.StrategyHealth
 import com.bibliotecayt.data.UrlCacheStore
 import com.bibliotecayt.data.parseBatchOutput
+import com.bibliotecayt.data.pickJsRuntimeArg
+import com.bibliotecayt.data.shouldAwaitWarm
+import com.bibliotecayt.data.warmOrder
 import com.bibliotecayt.data.urlExpiryMs
 import com.bibliotecayt.data.ytdlpOptionsFor
 import com.bibliotecayt.data.urlLooksAlive
@@ -82,6 +85,9 @@ object StreamResolver : ResolvingDataSource.Resolver {
     private val ytSlot = java.util.concurrent.Semaphore(1)
     private val fgActive = java.util.concurrent.atomic.AtomicInteger(0)      // resoluciones de primer plano esperando o corriendo
     @Volatile private var runningPid: String? = null
+    /** Canciones cuyo enlace se está preparando AHORA en segundo plano (si el usuario salta a una, se la espera en vez de cortarla). */
+    private val warming = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var runningWarmId: String? = null
     private val watch = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "resolver-watch").apply { isDaemon = true } }
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "resolver").apply { isDaemon = true } }
     private val fast = ThreadLocal<Boolean>()
@@ -145,8 +151,9 @@ object StreamResolver : ResolvingDataSource.Resolver {
      * Nunca corre junto a otra ejecución (cada una es un Python de >100 MB) y le cede el lugar a la canción que el usuario pidió:
      * si esa necesita yt-dlp, esta se corta y quien la llamó puede reintentar.
      */
-    fun <T> withYtSlot(pid: String, waitMs: Long = 25_000L, block: () -> T): T {
+    fun <T> withYtSlot(pid: String, waitMs: Long = 60_000L, block: () -> T): T {
         val until = SystemClock.elapsedRealtime() + waitMs
+        runningPid?.takeIf { it.startsWith("warm-") }?.let { kill(it); playMetrics.jobCancelled() }   // lo que pidió la persona pasa antes que la precarga
         while (true) {
             if (fgActive.get() == 0 && ytSlot.tryAcquire()) { if (fgActive.get() == 0) break; ytSlot.release() }
             if (SystemClock.elapsedRealtime() > until) throw IOException("yt-dlp está ocupado con otra tarea")
@@ -166,8 +173,9 @@ object StreamResolver : ResolvingDataSource.Resolver {
     }
 
     /** Prioridad: la canción actual manda. Corta el lote de segundo plano (la precarga de las siguientes) si está corriendo. */
-    fun cancelAhead() {
+    fun cancelAhead(keepId: String? = null) {
         val pid = runningPid
+        if (keepId != null && runningWarmId == keepId) return            // justo esa canción es la que se está preparando: se la deja terminar
         if (pid != null && pid.startsWith("warm-")) { kill(pid); playMetrics.jobCancelled() }
     }
 
@@ -186,54 +194,64 @@ object StreamResolver : ResolvingDataSource.Resolver {
      * - Si no, UNA sola ejecución de yt-dlp para todas (el arranque de Python y la página del reproductor se pagan una vez).
      * - Prioridad baja: si el usuario pide otra canción, el lote se corta; y nunca corren dos yt-dlp a la vez.
      */
-    fun warmAhead(ids: List<String>) {
+    fun warmAhead(ids: List<String>, onReady: (String) -> Unit = {}) {
         val valid = ids.filter { Security.isVideoId(it) }.distinct()
         if (valid.isEmpty()) return
         runCatching { NetPolicy.check(NetFeature.STREAM) }.onFailure { return }
         loadOnce()
         val q = NetPolicy.streamQuality()
-        fun missing() = valid.filter { id -> (cache["$id#$q"]?.second ?: 0L) <= System.currentTimeMillis() + 600_000 }
-        var need = missing()
+        fun hasUrl(id: String) = (cache["$id#$q"]?.second ?: 0L) > System.currentTimeMillis() + 600_000
+        valid.filter { hasUrl(it) }.forEach { onReady(it) }
+        var need = warmOrder(valid) { hasUrl(it) }
         if (need.isEmpty()) return
         // En «Only YouTube-DLP» InnerTube no se usa ni de primera opción ni en la precarga.
         val fastOk = mode() != EngineMode.YTDLP && listOf(Strategy.VR, Strategy.EMBED).any { !health.tripped(it, System.currentTimeMillis()) }
         if (fastOk) {
-            for (id in need) runCatching { urlFor(id, fallbackYtDlp = false) }
-            need = missing()
-            if (need.isEmpty()) return
+            for (id in need) { runCatching { urlFor(id, fallbackYtDlp = false) }; if (hasUrl(id)) onReady(id) }
+            need = warmOrder(need) { hasUrl(it) }
         }
-        // Espera su turno (hasta 90 s) sin quitárselo a nadie: la canción que el usuario pidió siempre pasa primero.
-        // Es lo normal al empezar una canción: su propia resolución todavía está corriendo cuando se pide la precarga.
+        // De a UNA y la más cercana primero: así la que va a sonar antes queda lista antes (en lote la primera esperaba a la segunda,
+        // y si el lote se cortaba se perdía todo). Cada canción espera su turno sin quitárselo a nadie.
+        for (id in need) {
+            if (!warmOne(id, q)) return
+            if (hasUrl(id)) onReady(id)
+        }
+    }
+
+    /** Prepara el enlace de UNA canción en segundo plano. Devuelve false si hay que dejar de preparar las siguientes. */
+    private fun warmOne(id: String, q: String): Boolean {
         val waitUntil = SystemClock.elapsedRealtime() + 90_000L
         while (true) {
             if (fgActive.get() == 0 && ytSlot.tryAcquire()) {
                 if (fgActive.get() == 0) break
                 ytSlot.release()                              // llegó un pedido de primer plano justo ahora: se le cede
             }
-            if (SystemClock.elapsedRealtime() > waitUntil) return
-            try { Thread.sleep(250) } catch (e: InterruptedException) { return }
+            if (SystemClock.elapsedRealtime() > waitUntil) return false
+            try { Thread.sleep(250) } catch (e: InterruptedException) { return false }
         }
         val pid = "warm-${System.nanoTime()}"
         val t0 = SystemClock.elapsedRealtime()
         try {
             runBlocking { App.engine.await() }
-            runningPid = pid
-            val req = YoutubeDLRequest("https://www.youtube.com/watch?v=${need.first()}")
-            for (extra in need.drop(1)) req.addOption("https://www.youtube.com/watch?v=$extra")
+            runningPid = pid; runningWarmId = id; warming.add(id)
+            val req = YoutubeDLRequest("https://www.youtube.com/watch?v=$id")
             applyYtOptions(req, q)
-            req.addOption("--ignore-errors")
             req.addOption("--print", "%(id)s|%(urls)s")
-            val killer = watch.schedule(Runnable { kill(pid) }, 25L + 15L * need.size, TimeUnit.SECONDS)
+            val killer = watch.schedule(Runnable { kill(pid) }, ResolvePlan.ytdlpTimeoutS(Strategy.YTDLP) + 10L, TimeUnit.SECONDS)
             val out = try { YoutubeDL.getInstance().execute(req, pid, null).out } finally { killer.cancel(false) }
             val got = parseBatchOutput(out)
             val now = System.currentTimeMillis()
-            for ((id, url) in got) { val key = "$id#$q"; cache[key] = url to urlExpiryMs(url, now); savedAt[key] = now; sourceOf[key] = Strategy.YTDLP }
-            if (got.isNotEmpty()) { health.ok(Strategy.YTDLP); ResolveStats.record(Strategy.YTDLP, true, (SystemClock.elapsedRealtime() - t0) / got.size); persist() }
-            else if (pid !in cancelledPids) ResolveStats.record(Strategy.YTDLP, false, SystemClock.elapsedRealtime() - t0, "lote sin resultados")
+            for ((gid, url) in got) { val key = "$gid#$q"; cache[key] = url to urlExpiryMs(url, now); savedAt[key] = now; sourceOf[key] = Strategy.YTDLP }
+            if (got.isNotEmpty()) { health.ok(Strategy.YTDLP); ResolveStats.record(Strategy.YTDLP, true, SystemClock.elapsedRealtime() - t0); persist() }
+            else if (pid !in cancelledPids) ResolveStats.record(Strategy.YTDLP, false, SystemClock.elapsedRealtime() - t0, "precarga sin resultado")
+            return pid !in cancelledPids
         } catch (e: Exception) {
-            // un lote cortado a propósito (el usuario pidió otra canción) no es una falla de yt-dlp
-            if (pid !in cancelledPids) ResolveStats.record(Strategy.YTDLP, false, SystemClock.elapsedRealtime() - t0, "lote: " + (e.message ?: e.javaClass.simpleName))
+            // cortado a propósito (el usuario pidió otra canción) no es una falla de yt-dlp, y no tiene sentido seguir con las demás
+            if (pid in cancelledPids) return false
+            ResolveStats.record(Strategy.YTDLP, false, SystemClock.elapsedRealtime() - t0, "precarga: " + (e.message ?: e.javaClass.simpleName))
+            return true
         } finally {
+            warming.remove(id); runningWarmId = null
             if (runningPid == pid) runningPid = null
             cancelledPids.remove(pid)
             ytSlot.release()
@@ -288,6 +306,15 @@ object StreamResolver : ResolvingDataSource.Resolver {
         else {
             // sin red no tiene sentido lanzar motores ni esperar decenas de segundos: se avisa ya y el reproductor espera la conexión
             if (!Net.hasNetwork()) throw IOException("Sin conexión: no se puede obtener el audio")
+            if (fallbackYtDlp && id in warming) {
+                // esa canción ya se está preparando en segundo plano: cortarla y empezar de cero tira a la basura los segundos invertidos
+                val w0 = SystemClock.elapsedRealtime()
+                while (shouldAwaitWarm(warming.toSet(), id, SystemClock.elapsedRealtime() - w0)) {
+                    try { Thread.sleep(200) } catch (e: InterruptedException) { throw ResolveCancelled("Resolución cancelada") }
+                    val h = cache[key]
+                    if (h != null && h.second > System.currentTimeMillis() + 120_000) return h.first
+                }
+            }
             resolving.add(id)
             if (fallbackYtDlp) Prefetcher.cancelAll()        // resolución de primer plano: la precarga de la siguiente le deja la red
             val t0 = SystemClock.elapsedRealtime()
@@ -438,10 +465,42 @@ object StreamResolver : ResolvingDataSource.Resolver {
         return r
     }
 
-    private fun ytCacheDir(): String = java.io.File(App.instance.cacheDir, "ytdlp").apply { mkdirs() }.absolutePath
+    /** En filesDir y no en cacheDir: los «limpiadores» de los fabricantes vacían cacheDir y yt-dlp rehacía todo cada vez. */
+    private fun ytCacheDir(): String = java.io.File(App.instance.filesDir, "ytdlp-cache").apply { mkdirs() }.absolutePath
+
+    /**
+     * Motor de JavaScript para el desafío de YouTube. yt-dlp solo activa «deno» por defecto; si la biblioteca empaquetó QuickJS se lo
+     * pedimos explícitamente. Solo se usa si de verdad se puede ejecutar (`--version`); si no, se deja todo como estaba.
+     */
+    val jsRuntimeArg: String? by lazy {
+        runCatching {
+            val dir = java.io.File(App.instance.applicationInfo.nativeLibraryDir)
+            val arg = pickJsRuntimeArg(dir.absolutePath, dir.list()?.toList().orEmpty()) ?: return@lazy null
+            val path = arg.substringAfter(':')
+            val p = ProcessBuilder(path, "--version").redirectErrorStream(true).start()
+            // sin waitFor(tiempo)/destroyForcibly: son de la API 26 y la app llega a la 24
+            var code: Int? = null
+            val end = SystemClock.elapsedRealtime() + 3_000
+            while (code == null && SystemClock.elapsedRealtime() < end) {
+                code = try { p.exitValue() } catch (e: IllegalThreadStateException) { null }
+                if (code == null) Thread.sleep(50)
+            }
+            if (code == null) { p.destroy(); return@lazy null }
+            if (code == 0) arg else null
+        }.getOrNull()
+    }
+
+    /** Pedido de yt-dlp con las opciones de la app (para el diagnóstico). [url] nulo = solo arrancar el programa. */
+    fun diagRequest(url: String?, strategy: Strategy, extra: List<Pair<String, String?>> = emptyList()): YoutubeDLRequest {
+        val req = if (url == null) YoutubeDLRequest(emptyList<String>()) else YoutubeDLRequest(url)
+        if (url != null) applyYtOptions(req, NetPolicy.streamQuality(), strategy)
+        for ((k, v) in extra) if (v == null) req.addOption(k) else req.addOption(k, v)
+        return req
+    }
 
     private fun applyYtOptions(req: YoutubeDLRequest, quality: String, s: Strategy = Strategy.YTDLP) {
         for ((k, v) in ytdlpOptionsFor(s, quality, ytCacheDir())) if (v == null) req.addOption(k) else req.addOption(k, v)
+        jsRuntimeArg?.let { req.addOption("--js-runtimes", it) }
     }
 
     /**

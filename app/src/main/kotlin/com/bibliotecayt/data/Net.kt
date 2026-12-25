@@ -94,10 +94,19 @@ object Net {
         return v
     }
 
+    /**
+     * ¿Hay alguna red con internet? Es tolerante a propósito: en cambios de red (Wi-Fi ↔ datos), con ahorro de batería de algunos
+     * fabricantes o en segundo plano, `activeNetwork` puede ser nulo un instante aunque haya conexión; se mira también el resto
+     * de las redes y, si el sistema no deja saberlo, se asume que sí hay (el reproductor ya sabe esperar y reintentar).
+     */
+    @Suppress("DEPRECATION")
     fun hasNetwork(): Boolean {
-        val cm = App.instance.getSystemService(ConnectivityManager::class.java) ?: return false
-        val n = cm.activeNetwork ?: return false
-        return cm.getNetworkCapabilities(n)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        val cm = App.instance.getSystemService(ConnectivityManager::class.java) ?: return true
+        return runCatching {
+            val active = cm.activeNetwork
+            if (active != null && cm.getNetworkCapabilities(active)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) return true
+            cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true }
+        }.getOrDefault(true)
     }
 
     /** Petición completa. Devuelve el código y el cuerpo (descomprimido). Lanza IOException si no se puede conectar. */

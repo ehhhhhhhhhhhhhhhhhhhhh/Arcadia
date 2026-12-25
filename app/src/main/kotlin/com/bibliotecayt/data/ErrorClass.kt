@@ -38,6 +38,7 @@ fun classifyAudioError(e: ErrorSignals): AudioError {
     val code = e.playerCodeName.orEmpty()
     if (e.fromCache || "cache" in code.lowercase()) return AudioError.CACHE
     if (e.fromSearch) return if (looksLikeAuthWall(msg)) AudioError.AUTH else AudioError.SEARCH
+    if ("sin conexión" in msg || "unable to resolve host" in msg || "network is unreachable" in msg) return AudioError.NETWORK
     val http = e.httpCode
     if (http != null) return when (http) {
         401 -> AudioError.AUTH

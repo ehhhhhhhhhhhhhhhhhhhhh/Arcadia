@@ -5,18 +5,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SplashLogicTest {
-    @Test fun totalIsShorterThanAOneSecondStart() {
-        assertTrue(SplashLogic.TOTAL_MS < 800)
+    @Test fun lastsLongEnoughToBeNoticedButNotTooLong() {
+        assertTrue(SplashLogic.TOTAL_MS in 1000..1600)
+        assertTrue(SplashLogic.PULSE_MS >= 300)           // cada barra destella lo suficiente como para verse
+    }
+
+    @Test fun barsStayLitAfterTheirFlash() {
+        for (i in 0 until SplashLogic.BARS) {
+            assertEquals(SplashLogic.DIM, SplashLogic.presence(i, 0f), 1e-4f)
+            assertEquals(1f, SplashLogic.presence(i, SplashLogic.ZOOM_START_MS.toFloat()), 1e-4f)
+        }
+        // una barra de la izquierda se enciende antes que una de la derecha
+        assertTrue(SplashLogic.presence(0, 300f) > SplashLogic.presence(4, 300f))
+        var prev = 0f
+        for (ms in 0..SplashLogic.TOTAL_MS step 20) { val p = SplashLogic.presence(2, ms.toFloat()); assertTrue(p >= prev - 1e-6f); prev = p }
     }
 
     @Test fun waveGoesLeftToRightAndEnds() {
         // la primera barra brilla antes que la última
-        assertTrue(SplashLogic.pulse(0, 100f) > SplashLogic.pulse(4, 100f))
-        assertTrue(SplashLogic.pulse(4, 4 * SplashLogic.STEP_MS + 100f) > 0.9f)
+        assertTrue(SplashLogic.pulse(0, SplashLogic.WAVE_START_MS + 100f) > SplashLogic.pulse(4, SplashLogic.WAVE_START_MS + 100f))
+        assertTrue(SplashLogic.pulse(4, SplashLogic.WAVE_START_MS + 4 * SplashLogic.STEP_MS + SplashLogic.PULSE_MS / 2f) > 0.9f)
         // cada barra termina de brillar antes del acercamiento
         for (i in 0 until SplashLogic.BARS) {
-            assertEquals(0f, SplashLogic.pulse(i, (i * SplashLogic.STEP_MS + SplashLogic.PULSE_MS).toFloat()), 1e-4f)
-            assertTrue(i * SplashLogic.STEP_MS + SplashLogic.PULSE_MS <= SplashLogic.ZOOM_START_MS)
+            val end = SplashLogic.WAVE_START_MS + i * SplashLogic.STEP_MS + SplashLogic.PULSE_MS
+            assertEquals(0f, SplashLogic.pulse(i, end.toFloat()), 1e-4f)
+            assertTrue(end <= SplashLogic.ZOOM_START_MS)
         }
         assertEquals(0f, SplashLogic.pulse(2, -50f), 0f)
     }
@@ -46,5 +59,6 @@ class SplashLogicTest {
         assertTrue(SplashLogic.shouldPlay(200, false))
         assertFalse(SplashLogic.shouldPlay(0, false))
         assertFalse(SplashLogic.shouldPlay(200, true))
+        assertFalse(SplashLogic.shouldPlay(200, false, enabled = false))      // quitada en Ajustes
     }
 }

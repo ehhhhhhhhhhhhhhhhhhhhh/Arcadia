@@ -204,6 +204,7 @@ class AppSettings(ctx: Context) {
     var navDesign by Pref(sp, "navdesign", "classic")       // compact | classic | modern
     var tabNames by Pref(sp, "tabnames", "")                // "clave=Nombre;clave=Nombre"
     var animScale by Pref(sp, "animscale", 70)              // 0 = sin animaciones; 50 muy rápidas; 70 rápidas; 100 normales; 140 lentas
+    var splashAnim by Pref(sp, "splashanim", true)          // animación de entrada del logo al abrir la app
 
     // ---- Reproductor ----
     var playerBgMode by Pref(sp, "pbgmode", if (sp.getString("pbg", "cover") == "theme") "off" else "smooth")

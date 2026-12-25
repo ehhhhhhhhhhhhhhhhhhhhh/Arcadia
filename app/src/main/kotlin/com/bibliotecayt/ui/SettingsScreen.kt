@@ -298,6 +298,7 @@ private fun NavPage() {
     SChoice("Diseño", listOf("Compacta: todas las pestañas a la vista" to NavDesign.COMPACT, "Actual (indicador discreto)" to NavDesign.CLASSIC,
         "Moderna: barra flotante" to NavDesign.MODERN), NavDesign.valid(s.navDesign)) { s.navDesign = it }
     SChoice("Velocidad de las animaciones", listOf("Sin animaciones" to 0, "Muy rápidas" to 50, "Rápidas" to 70, "Normales" to 100, "Lentas" to 140), s.animScale) { s.animScale = it }
+    SToggle("Animación de entrada", "El logo se enciende y se acerca un instante al abrir la app. La app carga igual de rápido debajo", s.splashAnim) { s.splashAnim = it }
     Note("Las animaciones también se acortan solas en los modos Ultra rendimiento y Ahorro de datos y batería.")
     SectionTitle("Estilo del menú")
     SChoice("Menú", listOf("Una pestaña por sección (Álbumes, Artistas, Listas…)" to "tabs", "Tradicional: una sola pestaña Biblioteca" to "classic"), s.navStyle) { s.navStyle = it }
@@ -641,6 +642,28 @@ private fun MaintPage() {
     })
     var showDiag by remember { mutableStateOf(false) }
     SRow("Ver diagnóstico", "Por qué Android cerró la app la última vez, errores internos y qué tan rápido se resuelve cada canción", Icons.Default.Info, onClick = { showDiag = true })
+    var measuring by remember { mutableStateOf(false) }
+    var measureStep by remember { mutableStateOf("") }
+    var measureResult by remember { mutableStateOf<String?>(null) }
+    SRow("Medir yt-dlp", if (measuring) measureStep else "Mide en este teléfono dónde se va el tiempo al obtener una canción (arranque, extracción, JavaScript). Tarda hasta un par de minutos y no descarga audio", Icons.Default.Info, onClick = {
+        if (!measuring) {
+            measuring = true; measureStep = "Preparando…"
+            scope.launch {
+                measureResult = runCatching { com.bibliotecayt.player.YtdlpDiag.run { measureStep = it } }.getOrElse { "No se pudo medir: " + (it.message ?: "").take(120) }
+                measuring = false
+            }
+        }
+    })
+    measureResult?.let { res ->
+        val clip2 = androidx.compose.ui.platform.LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = { measureResult = null },
+            title = { Text("Medición de yt-dlp") },
+            text = { Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) { Text(res, fontSize = 12.sp) } },
+            confirmButton = { TextButton(onClick = { measureResult = null }) { Text("Cerrar") } },
+            dismissButton = { TextButton(onClick = { clip2.setText(androidx.compose.ui.text.AnnotatedString(res)); toast("Copiado") }) { Text("Copiar") } }
+        )
+    }
     if (showDiag) {
         val report = remember { CrashLog.report(ctx) }
         val clip = androidx.compose.ui.platform.LocalClipboardManager.current

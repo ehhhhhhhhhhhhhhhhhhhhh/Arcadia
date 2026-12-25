@@ -119,6 +119,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     // ---- Navegación
     add(e("nav", "Diseño de la barra inferior", "Diseño", "Compacta, actual o flotante", "barra inferior navegacion compacta flotante moderna clasica botones"))
     add(e("nav", "Diseño de la barra inferior", "Velocidad de las animaciones", "De sin animaciones a lentas", "animacion transicion rapido lento fluidez efecto movimiento reducir"))
+    add(e("nav", "Diseño de la barra inferior", "Animación de entrada", "El logo se enciende y se acerca al abrir la app", "animacion entrada inicio logo splash arranque abrir intro barras"))
     add(e("nav", "Estilo del menú", "Menú", "Una pestaña por sección o Biblioteca tradicional", "tradicional pestanas biblioteca secciones clasico estilo"))
     add(e("nav", "Estilo del menú", "Deslizar para cambiar de pestaña", "Con el dedo hacia los costados", "swipe gesto costados dedo deslizar spotify"))
     add(e("nav", "Pestañas (ordenar y ocultar)", "Ordenar, ocultar y renombrar pestañas", "Subir, bajar, ocultar y cambiar el nombre", "orden barra inferior mostrar esconder nombre renombrar tab editar", dynamic = true))
@@ -315,6 +316,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("maint", "Espacio", "Volver a los datos previos a la última actualización", "Solo si algo se rompió al actualizar", "restaurar recuperar base datos actualizacion rota copia previa deshacer"))
     add(e("maint", "Diagnóstico de reproducción", "Batería sin restricciones", "Si la música se corta sola con la pantalla apagada", "bateria restricciones optimizacion segundo plano se corta para sola desaparece notificacion ahorro energia"))
     add(e("maint", "Diagnóstico de reproducción", "Ver diagnóstico", "Por qué se cerró la app, errores y velocidad de resolución", "diagnostico errores crash cierre motivo log tarda cargar canciones lentas resolucion compartir"))
+    add(e("maint", "Diagnóstico de reproducción", "Medir yt-dlp", "Dónde se va el tiempo al obtener una canción", "yt-dlp medir lento tarda extraccion javascript quickjs arranque diagnostico velocidad"))
     add(e("maint", "Importar", "Importar listas de Spotify", "Desde un archivo exportado o un enlace público; revisás lo dudoso", "spotify importar lista playlist csv json exportify enlace link traer migrar canciones youtube music coincidencias"))
     add(e("maint", "Espacio", "Revisar canciones repetidas", "Busca copias y te deja elegir cuáles quitar", "duplicadas repetidas copias limpiar espacio liberar mismo tema dos veces"))
     add(e("maint", "Espacio", "Borrar archivos temporales", "Restos de descargas interrumpidas", "limpiar liberar espacio temporales incompletas"))

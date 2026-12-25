@@ -33,6 +33,12 @@ class ErrorClassTest {
         assertEquals(AudioError.CACHE, c(code = "ERROR_CODE_PARSING_CONTAINER_MALFORMED"))
     }
 
+    @Test fun noConnectionIsAlwaysANetworkError() {
+        // el error real de 12:26: el reproductor lo reportó como «lectura» (IO_UNSPECIFIED) pero la causa era la red
+        assertEquals(AudioError.NETWORK, c(code = "ERROR_CODE_IO_UNSPECIFIED", msg = "Sin conexión: no se puede obtener el audio"))
+        assertEquals(AudioError.NETWORK, c(msg = "java.net.UnknownHostException: Unable to resolve host \"x\""))
+    }
+
     @Test fun playerCodesMap() {
         assertEquals(AudioError.NETWORK, c(code = "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"))
         assertEquals(AudioError.INCOMPATIBLE, c(code = "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED"))

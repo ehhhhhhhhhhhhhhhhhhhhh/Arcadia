@@ -21,6 +21,7 @@ class PlayMetricsCore(private val keep: Int = 20) {
     var cacheReadBytes = 0L; private set
     var cancelledJobs = 0; private set
     private var prefetchState = "(sin datos)"
+    @Volatile var ytdlpDiag: String = ""
 
     private fun song(id: String): Song = songs.getOrPut(id) { Song(id) }.also { s ->
         if (songs.size > keep) songs.remove(songs.keys.first())
@@ -58,6 +59,7 @@ class PlayMetricsCore(private val keep: Int = 20) {
         if (lastSearch.isNotEmpty()) sb.append(" · última: $lastSearch")
         sb.append("\nDatos: reproducción ${kb(netStreamBytes)} · precarga ${kb(netPrefetchBytes)} · leído de la caché ${kb(cacheReadBytes)}")
         sb.append("\nPrecarga: $prefetchState · trabajos cancelados: $cancelledJobs")
+        if (ytdlpDiag.isNotEmpty()) sb.append("\n\nDiagnóstico de yt-dlp:\n").append(ytdlpDiag)
         if (songs.isEmpty()) sb.append("\n(todavía no sonó ninguna canción en esta sesión)")
         for (s in songs.values.toList().takeLast(8)) {
             sb.append("\n• ${s.id}: ")

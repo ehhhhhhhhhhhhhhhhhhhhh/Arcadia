@@ -94,7 +94,7 @@ object PlayerController {
             pendingWarm = true
             // trabajos de la canción anterior que ya no sirven: se cortan y la canción nueva pasa al primer lugar
             mediaItem.mediaId.takeIf { it.startsWith("yt:") }?.removePrefix("yt:")?.let { com.bibliotecayt.player.Prefetcher.onBecameCurrent(it) }
-            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) { com.bibliotecayt.player.Prefetcher.cancelAll(); StreamResolver.cancelAhead() }
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) { com.bibliotecayt.player.Prefetcher.cancelAll(); StreamResolver.cancelAhead(keepId = mediaItem.mediaId.removePrefix("yt:")) }
             preloadTones(c)
             mediaItem.mediaMetadata.let { m ->
                 com.bibliotecayt.data.LyricsAuto.request(mediaItem.mediaId, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), m.albumTitle?.toString(), 0L)
@@ -170,7 +170,10 @@ object PlayerController {
         if (ahead.isEmpty()) return
         val first = ids[n].takeIf { it.startsWith("yt:") }?.removePrefix("yt:")
         App.scope.launch {
-            StreamResolver.warmAhead(ahead)
+            // en cuanto la PRIMERA tiene enlace se empieza a bajar su cabecera, sin esperar a las que vienen detrás
+            StreamResolver.warmAhead(ahead) { id ->
+                if (id == first) com.bibliotecayt.player.Prefetcher.request(id, App.settings.prefetchMode == "full", App.settings.prefetchSeconds)
+            }
             if (first != null) com.bibliotecayt.player.Prefetcher.request(first, App.settings.prefetchMode == "full", App.settings.prefetchSeconds)
         }
     }

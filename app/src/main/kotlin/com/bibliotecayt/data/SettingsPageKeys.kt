@@ -4,7 +4,7 @@ package com.bibliotecayt.data
 object SettingsPageKeys {
     val MAP: Map<String, List<String>> = mapOf(
         "look" to listOf("accent", "radius", "density", "fscale", "theme"),
-        "nav" to listOf("animscale", "hiddentabs", "libstart2", "navdesign", "navlabels", "navstyle", "openplayer", "playermode", "startmode", "start", "swipetabs", "tabnames", "taborder2", "tabreset"),
+        "nav" to listOf("animscale", "splashanim", "hiddentabs", "libstart2", "navdesign", "navlabels", "navstyle", "openplayer", "playermode", "startmode", "start", "swipetabs", "tabnames", "taborder2", "tabreset"),
         "gestures" to listOf("hapticoff", "hapticon", "hapticstr", "swipeon", "swipeleft", "swiperight"),
         "lib" to listOf("azindex", "fastscroll", "azletters", "azrail", "azstyle", "longpress", "sortasc", "sortkey", "sortsym"),
         "albums" to listOf("albauto", "albplay", "acols", "albbtn", "albfilter", "albsave", "albsongs", "albsort", "cratio", "albcount", "cartist", "ctitle", "singles"),

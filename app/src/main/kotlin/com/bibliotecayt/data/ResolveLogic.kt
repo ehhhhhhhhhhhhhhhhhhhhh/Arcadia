@@ -246,7 +246,7 @@ fun ytdlpOptions(quality: String, cacheDir: String): List<Pair<String, String?>>
  *  - YTDLP_ALT:    otro cliente de YouTube que no depende del desafío de JavaScript (los nombres que el yt-dlp instalado no conozca se ignoran).
  *  - YTDLP_COMPAT: otro formato: prefiere el contenedor contrario y acepta cualquier audio (incluido un video con audio).
  */
-const val YT_ALT_CLIENTS = "youtube:player_client=visionos,tv_simply"
+const val YT_ALT_CLIENTS = "youtube:player_client=android_vr,web_embedded,tv"      // sin PO Token según la guía de yt-dlp (tv_simply lo exige)
 
 fun ytdlpOptionsFor(s: Strategy, quality: String, cacheDir: String): List<Pair<String, String?>> {
     val base = ytdlpOptions(quality, cacheDir)
