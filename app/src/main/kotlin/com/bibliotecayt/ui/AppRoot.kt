@@ -1,6 +1,11 @@
 package com.bibliotecayt.ui
 
 import androidx.activity.compose.BackHandler
+import com.bibliotecayt.data.opensDownloadedList
+import com.bibliotecayt.data.offlineStartKey
+import com.bibliotecayt.data.Connectivity
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -362,6 +367,15 @@ fun AppRoot() {
         }
     }
 
+    // Si se abre la app SIN conexión y la pantalla de inicio necesita internet, se arranca en las descargadas.
+    LaunchedEffect(Unit) {
+        val k = offlineStartKey(wanted, keysNow, Connectivity.isOnline)
+        if (k != wanted) {
+            if (opensDownloadedList(k)) UiState.playlistId = SYS_DOWNLOADED
+            tabs.firstOrNull { it.key == k }?.let { go(it, false) }
+        }
+    }
+
     val backKey = if (s.startMode == "home") "home" else s.startTab
     BackHandler(enabled = !PlayerUi.open && current.key != backKey && keys.contains(backKey)) {
         tabs.firstOrNull { it.key == backKey }?.let { go(it, false) }
@@ -385,7 +399,9 @@ fun AppRoot() {
                     }
                 }
             }) { pad ->
-                Box(Modifier.padding(pad).fillMaxSize()) {
+                Column(Modifier.padding(pad).fillMaxSize()) {
+                  OfflineBanner(showButton = !(current == NavTab.LISTS && UiState.playlistId == SYS_DOWNLOADED)) { openDownloaded() }
+                  Box(Modifier.weight(1f).fillMaxWidth()) {
                     HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = swipeOk, key = { tabs.getOrNull(it)?.key ?: it }) { page ->
                         when (tabs.getOrNull(page)) {
                             NavTab.HOME -> HomeScreen()
@@ -401,6 +417,7 @@ fun AppRoot() {
                             null -> Unit
                         }
                     }
+                  }
                 }
             }
 

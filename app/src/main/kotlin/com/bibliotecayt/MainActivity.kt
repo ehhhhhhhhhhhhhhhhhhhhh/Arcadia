@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         instance = this
         handle(intent)
-        setContent { AppTheme { AppRoot() } }
+        setContent { AppTheme { com.bibliotecayt.ui.LaunchSplashHost { AppRoot() } } }
     }
 
     /** Notificación del reproductor (Android 13+): se pide la primera vez que suena algo, no al abrir la app. */

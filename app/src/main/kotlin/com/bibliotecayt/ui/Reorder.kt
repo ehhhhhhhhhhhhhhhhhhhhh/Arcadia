@@ -63,8 +63,11 @@ class Reorder(private val ls: LazyListState, private val header: Int) {
         val me = infos.firstOrNull { it.key == k } ?: return
         val center = startOffset + totalDy + me.size / 2f
         val other = infos.firstOrNull { it.key != k && it.index >= header && center >= it.offset && center <= it.offset + it.size } ?: return
-        val to = other.index - header
-        if (to != cur && to >= 0) { onMove(cur, to); cur = to }
+        val target = other.index - header
+        if (target < 0 || target == cur) return
+        // de a un lugar por vez: con el diseño todavía sin actualizar (varios eventos por cuadro) un salto grande se pasaba de largo
+        val to = if (target > cur) cur + 1 else cur - 1
+        onMove(cur, to); cur = to
     }
 
     fun drag(dx: Float, dy: Float) {

@@ -30,7 +30,13 @@ import com.bibliotecayt.App
 import com.bibliotecayt.MainActivity
 import com.bibliotecayt.R
 import com.bibliotecayt.widget.PlayerWidgets
+import com.bibliotecayt.data.AudioError
+import com.bibliotecayt.data.ErrorSignals
 import com.bibliotecayt.data.FailKind
+import com.bibliotecayt.data.RecoverDecision
+import com.bibliotecayt.data.classifyAudioError
+import com.bibliotecayt.data.playMetrics
+import com.bibliotecayt.data.toFailKind
 import com.bibliotecayt.data.Net
 import com.bibliotecayt.data.CrashLog
 import com.bibliotecayt.data.NetBlocked
@@ -74,6 +80,8 @@ class PlaybackService : MediaSessionService() {
     private var lastBuffered = 0L
     private var everReady = false                  // la canción actual ya llegó a sonar (cortes a mitad de canción ≠ arranque)
     private var offlineSince = 0L
+    private var recStartedAt = 0L                  // cuándo empezó la recuperación en curso (para medir cuánto tardó)
+    private var recLabel = ""
     private val likeCmd = SessionCommand(LIKE_ACTION, Bundle.EMPTY)
     private var listenedMs = 0L          // tiempo escuchado de la canción actual (para contar la reproducción)
     private var counted = false
@@ -115,7 +123,11 @@ class PlaybackService : MediaSessionService() {
 
         // Prioridad: que no se corte. Empieza a sonar con ~1,5 s cargado y, si se vacía el buffer, espera ~4 s antes de seguir
         // (los datos que se bajan son los mismos; solo cambia cuánto se acumula antes de arrancar y después de un corte).
-        val load = DefaultLoadControl.Builder().setBufferDurationsMs(25_000, 60_000, 1_500, 4_000).build()
+        // 6.4: el reproductor sigue pidiendo y guardando la canción ENTERA mientras suena (4–8 min por delante; el audio comprimido pesa unos
+        // pocos MB). Así el tramo guardado nunca es un límite y un problema posterior con el enlace casi nunca llega a oírse.
+        // Con ahorro de datos (el modo de consumo no permite precargar) se acota a 60 s. Se aplica al abrir la app.
+        val bp = com.bibliotecayt.data.bufferPlan(progressive = NetPolicy.allowed(NetFeature.PREFETCH))
+        val load = DefaultLoadControl.Builder().setBufferDurationsMs(bp.minMs, bp.maxMs, bp.startMs, bp.rebufferMs).build()
 
         player = ExoPlayer.Builder(this)
             .setLoadControl(load)
@@ -170,21 +182,35 @@ class PlaybackService : MediaSessionService() {
                     com.bibliotecayt.data.toast(blocked.message ?: "Conexión no permitida por el modo de consumo")
                     return
                 }
-                handleFailure(kindOf(error))
+                val audioErr = classifyError(error)
+                val vidErr = player.currentMediaItem?.mediaId?.removePrefix("yt:").orEmpty()
+                generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+                    ?.let { playMetrics.httpError(vidErr, it.responseCode) }
+                playMetrics.retry(vidErr)
+                if (audioErr != AudioError.NETWORK && audioErr != AudioError.TIMEOUT) CrashLog.record("Reproducción: ${audioErr.label} (${error.errorCodeName})", error)
+                handleFailure(audioErr, hasFormatChange(error))
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = scheduleSaveQueue()
             override fun onRepeatModeChanged(repeatMode: Int) = scheduleSaveQueue()
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) { offlineSince = 0L; PlaybackStatus.clear() }
+                if (isPlaying) {
+                    offlineSince = 0L; PlaybackStatus.clear()
+                    val vid = player.currentMediaItem?.mediaId?.removePrefix("yt:").orEmpty()
+                    val now = SystemClock.elapsedRealtime()
+                    playMetrics.firstSound(vid, now)
+                    if (recStartedAt > 0L) { playMetrics.recovered(vid, recLabel, now - recStartedAt); recStartedAt = 0L }
+                }
                 if (!isPlaying) PlayState.savePosition(player)
                 PlayerWidgets.refresh(this@PlaybackService, player)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
                 handler.removeCallbacks(watchdog)
+                if (state == Player.STATE_BUFFERING) player.currentMediaItem?.mediaId?.removePrefix("yt:")?.let { playMetrics.preparing(it, SystemClock.elapsedRealtime()) }
                 if (state == Player.STATE_READY) {
+                    player.currentMediaItem?.mediaId?.removePrefix("yt:")?.let { playMetrics.ready(it, SystemClock.elapsedRealtime()) }
                     everReady = true
                     offlineSince = 0L
                     // Los intentos NO se reponen acá (si no, una canción que arranca y vuelve a fallar reintentaría para siempre):
@@ -205,7 +231,8 @@ class PlaybackService : MediaSessionService() {
                 updateLikeButton()
                 listenedMs = 0L
                 counted = false
-                retries.clear(); everReady = false; offlineSince = 0L
+                retries.clear(); everReady = false; offlineSince = 0L; recStartedAt = 0L
+                mediaItem?.mediaId?.removePrefix("yt:")?.let { playMetrics.requested(it, SystemClock.elapsedRealtime()) }
                 recoverPending?.let { handler.removeCallbacks(it) }
                 PlaybackStatus.clear()
                 if (mediaItem != null) markStarted(mediaItem)
@@ -252,7 +279,7 @@ class PlaybackService : MediaSessionService() {
             val resolving = item.mediaId.startsWith("yt:") && StreamResolver.isResolving(item.mediaId.removePrefix("yt:"))
             when (stallVerdict(now - lastProgressAt, now - bufferingSince, resolving, Net.hasNetwork(), everReady)) {
                 StallVerdict.KEEP_WAITING -> {}
-                StallVerdict.RETRY -> { lastProgressAt = now; handleFailure(FailKind.TIMEOUT); return }
+                StallVerdict.RETRY -> { lastProgressAt = now; handleFailure(AudioError.TIMEOUT); return }
                 StallVerdict.WAIT_OFFLINE -> PlaybackStatus.info("Sin conexión. Sigo en cuanto vuelva la red…")
                 StallVerdict.GIVE_UP_OFFLINE -> {
                     player.pause()
@@ -265,26 +292,29 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** Traduce el error de Media3 a lo que importa para decidir qué reintentar. */
-    private fun kindOf(e: PlaybackException): FailKind {
-        val http = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-        if (http != null) return when (http.responseCode) {
-            429, in 500..599 -> FailKind.NETWORK            // el servidor está ocupado o falló: otro intento
-            else -> FailKind.EXPIRED                          // 403/404/410/416…: el enlace venció o quedó atado a otra red
-        }
-        return when (e.errorCode) {
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> FailKind.NETWORK
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, PlaybackException.ERROR_CODE_TIMEOUT -> FailKind.TIMEOUT
-            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE -> FailKind.EXPIRED
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED, PlaybackException.ERROR_CODE_DECODING_FAILED,
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> FailKind.BAD_DATA
-            else -> FailKind.OTHER
-        }
+    /** Clasificación central (ver ErrorClass.kt): un solo lugar decide qué pasó y qué hacer. */
+    private fun classifyError(e: PlaybackException): AudioError {
+        val chain = generateSequence<Throwable>(e) { it.cause }.take(8).toList()
+        val http = chain.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+        val cacheErr = chain.any { it is androidx.media3.datasource.cache.Cache.CacheException }
+        val resolveErr = chain.any { it is ResolveFailed }
+        return classifyAudioError(ErrorSignals(
+            httpCode = http, playerCodeName = e.errorCodeName,
+            message = chain.mapNotNull { it.message }.joinToString(" | "),
+            fromExtraction = resolveErr, fromCache = cacheErr
+        ))
     }
+
+    private fun hasFormatChange(e: Throwable?): Boolean = generateSequence(e) { it.cause }.take(8).any { it is FormatChangedException }
 
     /** Reinicia la carga de la canción actual donde estaba (respeta si el usuario la dejó en pausa). */
     private fun reprepare() {
+        // se conserva la posición: nunca se vuelve al principio de la canción por un reintento
+        val idx = player.currentMediaItemIndex
+        val pos = player.currentPosition.coerceAtLeast(0L)
         player.stop()
         player.prepare()
+        if (pos > 1_000L) player.seekTo(idx, pos)
     }
 
     private fun postRecover(delayMs: Long, id: String, block: () -> Unit) {
@@ -298,7 +328,8 @@ class PlaybackService : MediaSessionService() {
      * Una canción falló (o quedó cargando de más): reintenta en escalera (mismo enlace → enlace nuevo → yt-dlp), avisa qué pasa
      * y solo pasa a la siguiente después de agotar los intentos, y nunca en silencio. Con el salto automático apagado espera al usuario.
      */
-    private fun handleFailure(kindIn: FailKind) {
+    private fun handleFailure(err: AudioError, formatChanged: Boolean = false) {
+        val kindIn = err.toFailKind()
         val item = player.currentMediaItem ?: return
         val id = item.mediaId
         val title = item.mediaMetadata.title?.toString() ?: ""
@@ -324,11 +355,19 @@ class PlaybackService : MediaSessionService() {
             else -> kindIn
         }
         val attempt = (retries[id] ?: 0) + 1
-        val d = recoverStep(kind, attempt, s.retryAttempts, player.hasNextMediaItem(), s.autoSkipOnError, online, title)
+        val d0 = recoverStep(kind, attempt, s.retryAttempts, player.hasNextMediaItem(), s.autoSkipOnError, online, title)
+        // el formato cambió: ya se limpió la caché y la URL nueva es buena: se reanuda con ella sin pedir otra
+        val d = if (formatChanged && d0.action in setOf(RecoverAction.REFRESH_URL, RecoverAction.YTDLP))
+            RecoverDecision(RecoverAction.RETRY_SAME, 0L, false, "Actualizando el formato de audio de $title…") else d0
         val vid = id.removePrefix("yt:")
+        recStartedAt = SystemClock.elapsedRealtime(); recLabel = "${err.label} → ${d.action.name.lowercase()}"
         if (d.action != RecoverAction.WAIT_NETWORK) { retries[id] = attempt; offlineSince = 0L }
         when (d.action) {
-            RecoverAction.RETRY_SAME -> { d.message?.let { PlaybackStatus.info(it) }; postRecover(d.delayMs, id) { reprepare() } }
+            RecoverAction.RETRY_SAME -> {
+                d.message?.let { PlaybackStatus.info(it) }
+                if (d.purgeCache) MediaCache.removeSong(vid)
+                postRecover(d.delayMs, id) { reprepare() }
+            }
             RecoverAction.REFRESH_URL -> {
                 d.message?.let { PlaybackStatus.info(it) }
                 StreamResolver.invalidate(vid, useYtDlp = false)
@@ -336,7 +375,7 @@ class PlaybackService : MediaSessionService() {
             }
             RecoverAction.YTDLP -> {
                 d.message?.let { PlaybackStatus.info(it) }
-                StreamResolver.invalidate(vid, useYtDlp = true)
+                StreamResolver.invalidate(vid, useYtDlp = true, otherFormat = kind == FailKind.INCOMPATIBLE)
                 if (d.purgeCache) MediaCache.removeSong(vid)       // solo si los datos guardados están corruptos
                 postRecover(d.delayMs, id) { reprepare() }
             }
@@ -349,7 +388,7 @@ class PlaybackService : MediaSessionService() {
                     PlaybackStatus.stuck("Sin conexión. Dejé la reproducción en pausa; tocá Reintentar cuando vuelva la red.")
                 } else {
                     d.message?.let { PlaybackStatus.info(it) }
-                    postRecover(d.delayMs, id) { if (Net.hasNetwork()) reprepare() else handleFailure(kind) }
+                    postRecover(d.delayMs, id) { if (Net.hasNetwork()) reprepare() else handleFailure(AudioError.NETWORK) }
                 }
             }
             RecoverAction.SKIP_NEXT -> {
@@ -373,7 +412,7 @@ class PlaybackService : MediaSessionService() {
         recoverPending?.let { handler.removeCallbacks(it) }
         PlaybackStatus.clear()
         if (item.mediaId.startsWith("yt:")) StreamResolver.invalidate(item.mediaId.removePrefix("yt:"), useYtDlp = true)
-        player.stop(); player.prepare(); player.play()
+        reprepare(); player.play()
     }
 
     private fun scheduleSaveQueue() {

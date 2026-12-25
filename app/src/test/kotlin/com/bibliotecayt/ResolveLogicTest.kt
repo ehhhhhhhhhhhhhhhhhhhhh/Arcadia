@@ -128,7 +128,7 @@ class ResolveLogicTest {
         assertFalse(ResolvePlan.shouldProbe(h, Strategy.VR))
         h.fail(Strategy.VR, now)
         assertTrue(ResolvePlan.shouldProbe(h, Strategy.VR))
-        assertFalse(ResolvePlan.shouldProbe(h, Strategy.YTDLP))
+        assertTrue(ResolvePlan.shouldProbe(h, Strategy.YTDLP))     // 6.4: la URL de yt-dlp siempre se valida
     }
 
     @Test fun avoidedStrategyGoesLastButStaysAvailable() {

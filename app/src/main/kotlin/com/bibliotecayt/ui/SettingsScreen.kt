@@ -355,6 +355,7 @@ private fun LibPage() {
     SChoice("Al mantener apretada una canción", listOf("Abrir el menú" to "menu", "Empezar a seleccionar" to "select"), s.longPress) { s.longPress = it }
     SectionTitle("Índice A–Z")
     SToggle("Índice A–Z", "Barra para saltar por letra en listas largas ordenadas de A a Z", s.azIndex) { s.azIndex = it }
+    SToggle("Barra de desplazamiento rápido", "Manija a la derecha para recorrer listas largas cuando no están ordenadas de A a Z", s.fastScroll) { s.fastScroll = it }
     SChoice("Estilo del índice", listOf("Columna de letras" to "rail", "Rueda (se agranda cerca de la letra)" to "wheel", "Burbuja (sin columna)" to "bubble"), s.azStyle) { s.azStyle = it }
     SToggle("Mostrar el indicador lateral", "Las letras a un costado de la lista", s.azRail) { s.azRail = it }
     SToggle("Mostrar la letra grande al arrastrar", null, s.azLetters) { s.azLetters = it }
@@ -473,8 +474,13 @@ private fun StreamPage() {
     SectionTitle("Escuchar en la nube")
     SChoice("Calidad con WiFi", listOf("Mejor" to "best", "Baja (ahorra datos)" to "low"), s.streamQuality) { s.streamQuality = it }
     SChoice("Calidad con datos móviles", listOf("Mejor" to "best", "Baja (ahorra datos)" to "low"), s.streamQualityMobile) { s.streamQualityMobile = it }
+    SChoice("Motor de búsqueda y audio", listOf("Only YouTube-DLP (recomendado)" to "ytdlp", "InnerTube primero" to "innertube", "Carrera simultánea" to "race"), s.engine,
+        "Only YouTube-DLP: yt-dlp busca y obtiene el audio, sin InnerTube. InnerTube primero: el método rápido de siempre y yt-dlp si falla. Carrera simultánea: prueba los dos a la vez y usa el primero que sirve; gasta más datos, CPU y batería.") { s.engine = it }
+    if (s.engine == "race") Note("La carrera simultánea consume más datos, procesador y batería: se lanzan los dos motores y se corta el que pierde.")
     SToggle("Precargar la siguiente canción", "Saltar es instantáneo; usa un poco de datos", s.prefetch) { s.prefetch = it }
     SToggle("Precargar solo con WiFi", null, s.prefetchWifiOnly) { s.prefetchWifiOnly = it }
+    SChoice("Tipo de precarga", listOf("Inteligente (25 s y el resto mientras suena)" to "smart", "Canción completa" to "full"), s.prefetchMode,
+        "Inteligente: deja listos unos segundos y sigue bajando el resto mientras suena, sin cortes. Completa: intenta guardar toda la canción siguiente (usa más datos y espacio, y se frena con poca batería o poco espacio).") { s.prefetchMode = it }
     SChoice("Segundos que se precargan", listOf("10 s" to 10, "25 s (recomendado)" to 25, "40 s" to 40, "60 s" to 60), s.prefetchSeconds) { s.prefetchSeconds = it }
     SectionTitle("Reproducir desde la búsqueda")
     SChoice("Dejar listo el audio de los resultados", listOf("Ninguno (ahorra más datos)" to 0, "El primero (recomendado)" to 1, "Los 3 primeros" to 3), s.searchWarm,

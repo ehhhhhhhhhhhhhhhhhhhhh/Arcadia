@@ -81,6 +81,27 @@ fun UpdateHost() {
         return
     }
 
+    // ---- instalando: guía paso a paso (antes la app quedaba muda mientras Android trabajaba)
+    if (UpdateUi.installing) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Instalando Arcadia ${m.versionName}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(12.dp))
+                    Text("1. Android te muestra una pantalla para confirmar: tocá «Instalar». Si aparece «Instalar de todas formas» (Play Protect), elegí esa opción: es Arcadia.")
+                    Spacer(Modifier.height(8.dp))
+                    Text("2. Cuando termina, Arcadia se cierra sola. Es normal. Te llega una notificación para abrirla de nuevo, o abrila desde su ícono.")
+                    Spacer(Modifier.height(8.dp))
+                    Text("Tus canciones, listas y ajustes se conservan.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { UpdateUi.installing = false }) { Text("Ocultar") } }
+        )
+        return
+    }
+
     // ---- falla
     if (failure != null && (UpdateUi.dialogOpen || forced)) {
         AlertDialog(
@@ -111,7 +132,7 @@ fun UpdateHost() {
         AlertDialog(
             onDismissRequest = { if (!forced) UpdateUi.dialogOpen = false },
             title = { Text("Arcadia ${m.versionName} lista para instalar") },
-            text = { Text("La descarga está verificada (tamaño, SHA-256, paquete y firma). Android te va a pedir confirmar. Tus canciones, listas y ajustes se conservan.") },
+            text = { Text("La descarga está verificada (tamaño, SHA-256, paquete y firma). Android te va a pedir confirmar: tocá «Instalar» (o «Instalar de todas formas» si aparece Play Protect). Después Arcadia se cierra sola y la abrís de nuevo. Tus canciones, listas y ajustes se conservan.") },
             confirmButton = { TextButton(onClick = { AppUpdater.install(m) }) { Text("Instalar ahora") } },
             dismissButton = if (forced) null else ({ TextButton(onClick = { UpdateUi.dialogOpen = false }) { Text("Más tarde") } })
         )

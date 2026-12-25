@@ -12,6 +12,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import com.bibliotecayt.App
@@ -20,6 +21,9 @@ import com.bibliotecayt.data.InnerTube
 import com.bibliotecayt.data.NetFeature
 import com.bibliotecayt.data.NetPolicy
 import com.bibliotecayt.data.Security
+import com.bibliotecayt.data.mediaCacheKey
+import com.bibliotecayt.data.isComplete
+import com.bibliotecayt.data.playMetrics
 import java.io.File
 
 /**
@@ -41,6 +45,21 @@ object MediaCache {
         runCatching { cache.keys.filter { it.startsWith("ytstream:$id") }.forEach { cache.removeResource(it) } }
     }
 
+    /** Lo que hay guardado de una canción: largo real (si se conoce) y bytes seguidos desde el principio. */
+    data class CachedState(val contentLength: Long, val cachedFromStart: Long) {
+        val complete: Boolean get() = isComplete(contentLength, cachedFromStart)
+    }
+
+    fun state(id: String): CachedState = runCatching {
+        val key = mediaCacheKey(id, NetPolicy.streamQuality())
+        val len = ContentMetadata.getContentLength(cache.getContentMetadata(key))
+        val c = cache.getCachedLength(key, 0L, if (len > 0) len else Long.MAX_VALUE / 4)
+        CachedState(len, c.coerceAtLeast(0L))
+    }.getOrDefault(CachedState(-1L, 0L))
+
+    /** Solo es «completa» si lo guardado cubre el largo real: un tramo parcial jamás se toma por la canción entera. */
+    fun isFullyCached(id: String): Boolean = state(id).complete
+
     fun clear() {
         runCatching { cache.keys.toList().forEach { cache.removeResource(it) } }
     }
@@ -50,7 +69,7 @@ object MediaCache {
      * (si no, se mezclarían trozos de dos formatos distintos y el audio saldría corrupto).
      */
     private val cacheKey = CacheKeyFactory { spec ->
-        if (spec.uri.scheme == "ytstream") spec.uri.toString() + "#" + NetPolicy.streamQuality()
+        if (spec.uri.scheme == "ytstream") mediaCacheKey(spec.uri.schemeSpecificPart.trim('/'), NetPolicy.streamQuality())
         else spec.key ?: spec.uri.toString()
     }
 
@@ -59,7 +78,7 @@ object MediaCache {
         override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
         override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
         override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
-            if (isNetwork) DataMeter.add(module, bytesTransferred.toLong())
+            if (isNetwork) { DataMeter.add(module, bytesTransferred.toLong()); playMetrics.addNet(module, bytesTransferred.toLong()) }
         }
         override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
     }
@@ -75,15 +94,24 @@ object MediaCache {
             .setCacheKeyFactory(cacheKey)
             .setUpstreamDataSourceFactory(ResolvingDataSource.Factory(DefaultDataSource.Factory(App.instance, http), StreamResolver))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            .setEventListener(object : CacheDataSource.EventListener {
+                override fun onCachedBytesRead(cacheSizeBytes: Long, cachedBytesRead: Long) { playMetrics.addCacheRead(cachedBytesRead) }
+                override fun onCacheIgnored(reason: Int) {}
+            })
     }
 
-    /** Resuelve la URL y baja los primeros segundos de una canción para que arranque sin esperar. */
+    /** ytstream:<id> -> resolver de URL -> HTTP, SIN caché: para guardar una canción entera (descarga) sin llenar la caché del streaming. */
+    fun directFactory(module: String = "downloads"): DataSource.Factory {
+        val http = DefaultHttpDataSource.Factory()
+            .setUserAgent(InnerTube.UA_VR).setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(12_000).setReadTimeoutMs(20_000)
+            .setTransferListener(MeterListener(module))
+        return ResolvingDataSource.Factory(DefaultDataSource.Factory(App.instance, http), StreamResolver)
+    }
+
+    /** La precarga la lleva [Prefetcher] (una cola, prioridades, cancelación y verificación); esto se conserva por compatibilidad. */
     fun prefetch(id: String) {
-        if (!Security.isVideoId(id) || !NetPolicy.allowed(NetFeature.PREFETCH) || !NetPolicy.allowed(NetFeature.STREAM)) return
-        runCatching {
-            val spec = DataSpec.Builder().setUri(Uri.parse("ytstream:$id")).setLength(App.settings.prefetchSeconds * 16_000L).build()   // ≈16 KB por segundo de audio
-            StreamResolver.fastOnly { CacheWriter(streamFactory("prefetch").createDataSource(), spec, null, null).cache() }
-        }
+        Prefetcher.request(id, App.settings.prefetchMode == "full", App.settings.prefetchSeconds)
     }
 }
 

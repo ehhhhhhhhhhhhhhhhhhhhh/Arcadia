@@ -26,6 +26,10 @@ import com.bibliotecayt.player.PlayerController
 @Composable
 fun HomeScreen() {
     val s = App.settings
+    if (!com.bibliotecayt.data.Connectivity.isOnline) {
+        OfflinePanel("Sin conexión", "Las recomendaciones necesitan internet. Tus descargas siguen sonando.")
+        return
+    }
     LaunchedEffect(s.recoEnabled) { if (s.recoEnabled) Reco.ensure(false) }
 
     LazyColumn(state = UiState.home, contentPadding = PaddingValues(bottom = 16.dp)) {

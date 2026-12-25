@@ -80,6 +80,10 @@ object PlayerController {
                 pendingWarm = false
                 warmNext(player)
                 controller?.let { maybeExtend(it) }
+            } else if (!pendingWarm) {
+                // la canción actual manda: si se queda sin buffer, la precarga de la siguiente le deja la red y se reanuda cuando se estabilice
+                if (player.playbackState == Player.STATE_BUFFERING && player.playWhenReady) com.bibliotecayt.player.Prefetcher.cancelAll(yieldToPlayback = true)
+                else if (player.playbackState == Player.STATE_READY && com.bibliotecayt.player.Prefetcher.yielded) { warmNext(player) }
             }
         }
 
@@ -88,6 +92,9 @@ object PlayerController {
             val c = controller ?: return
             if (sleepEnd && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) { c.pause(); sleepEnd = false }
             pendingWarm = true
+            // trabajos de la canción anterior que ya no sirven: se cortan y la canción nueva pasa al primer lugar
+            mediaItem.mediaId.takeIf { it.startsWith("yt:") }?.removePrefix("yt:")?.let { com.bibliotecayt.player.Prefetcher.onBecameCurrent(it) }
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) { com.bibliotecayt.player.Prefetcher.cancelAll(); StreamResolver.cancelAhead() }
             preloadTones(c)
             mediaItem.mediaMetadata.let { m ->
                 com.bibliotecayt.data.LyricsAuto.request(mediaItem.mediaId, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), m.albumTitle?.toString(), 0L)
@@ -164,7 +171,7 @@ object PlayerController {
         val first = ids[n].takeIf { it.startsWith("yt:") }?.removePrefix("yt:")
         App.scope.launch {
             StreamResolver.warmAhead(ahead)
-            if (first != null) MediaCache.prefetch(first)
+            if (first != null) com.bibliotecayt.player.Prefetcher.request(first, App.settings.prefetchMode == "full", App.settings.prefetchSeconds)
         }
     }
 

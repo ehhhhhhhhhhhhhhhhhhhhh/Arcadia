@@ -83,8 +83,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     // Motor de descarga (yt-dlp + ffmpeg empaquetados)
-    implementation("io.github.junkfood02.youtubedl-android:library:0.17.2")
-    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.17.2")
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 
     testImplementation("junit:junit:4.13.2")   // solo para las pruebas; no entra en el APK
     testImplementation("org.json:json:20231013")   // org.json real para las pruebas en la JVM (en el celular lo trae Android)

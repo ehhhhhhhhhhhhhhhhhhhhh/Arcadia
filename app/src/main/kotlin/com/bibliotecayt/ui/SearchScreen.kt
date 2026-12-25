@@ -81,6 +81,10 @@ object SearchState {
 
 @Composable
 fun SearchScreen() {
+    if (!com.bibliotecayt.data.Connectivity.isOnline) {
+        OfflinePanel("Sin conexión", "Buscar en YouTube Music necesita internet. Mientras tanto podés escuchar lo que descargaste.")
+        return
+    }
     val mode = UiState.searchMode   // 0 canciones oficiales, 1 navegador de YouTube
     Column(Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = mode) {

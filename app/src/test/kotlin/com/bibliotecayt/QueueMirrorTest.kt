@@ -14,6 +14,16 @@ class QueueMirrorTest {
 
     private fun QueueMirror<String>.ids() = rows().map { it.item }
 
+    @Test fun touchKeepsTheLocalCopyOverTheRealQueueWhileDragging() {
+        val m = mirror("a", "b", "c", "d")
+        assertTrue(m.move(3, 0, 1_000L))
+        // pasado el plazo sin tocar, la cola real (sin el cambio) pisaría la copia
+        assertFalse(m.isDirty(1_000L + QueueMirror.GRACE_MS + 50))
+        m.touch(5_000L)                                   // se sigue arrastrando
+        assertFalse(m.reconcile(listOf("a", "b", "c", "d"), 0, 5_000L + 400L))
+        assertEquals(listOf("d", "a", "b", "c"), m.ids())
+    }
+
     @Test fun startsFromTheRealQueueAndTracksTheCurrentSong() {
         val m = QueueMirror<String> { it }
         assertTrue(m.reconcile(listOf("a", "b", "c"), 1, 0L))

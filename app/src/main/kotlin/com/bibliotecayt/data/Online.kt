@@ -9,10 +9,16 @@ import com.bibliotecayt.download.DlJob
 import com.bibliotecayt.download.DownloadManager
 import com.bibliotecayt.download.audioSpec
 import com.bibliotecayt.player.PlayerController
+import com.bibliotecayt.player.StreamResolver
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.resume
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -48,28 +54,55 @@ object Online {
         return load().also { if (it.isNotEmpty()) synchronized(cache) { cache[key] = it } }
     }
 
-    /** Alternativa lenta con yt-dlp (solo si InnerTube falla). */
-    private suspend fun flat(target: String, n: Int, f: NetFeature = NetFeature.SEARCH): List<Remote> = withContext(Dispatchers.IO) {
+    /** Ejecuta yt-dlp con el turno compartido; si el trabajo se cancela (gana otro motor) el proceso se corta de verdad. */
+    private suspend fun ytdlpExecute(req: YoutubeDLRequest, pid: String): String = suspendCancellableCoroutine { cont ->
+        val t = Thread({
+            try { cont.resume(StreamResolver.withYtSlot(pid) { YoutubeDL.getInstance().execute(req, pid, null).out }) }
+            catch (e: Throwable) { cont.resumeWithException(e) }
+        }, "search-ytdlp").apply { isDaemon = true }
+        cont.invokeOnCancellation { StreamResolver.cancelProcess(pid); t.interrupt() }
+        t.start()
+    }
+
+    /** Búsqueda con yt-dlp: busca en YouTube, ordena (prefiere el audio oficial) y devuelve las canciones. */
+    private suspend fun flat(target: String, n: Int, f: NetFeature = NetFeature.SEARCH, query: String = ""): List<Remote> {
         NetPolicy.check(f)
         App.engine.await()
-        val req = YoutubeDLRequest(target)
-        req.addOption("--flat-playlist"); req.addOption("--dump-single-json"); req.addOption("--no-warnings")
-        req.addOption("--playlist-end", n.toString()); req.addOption("--socket-timeout", "15")
-        val out = YoutubeDL.getInstance().execute(req).out
+        var out = ""
+        var tries = 0
+        while (true) {
+            val req = YoutubeDLRequest(target)
+            req.addOption("--flat-playlist"); req.addOption("--dump-single-json"); req.addOption("--no-warnings")
+            req.addOption("--playlist-end", n.toString()); req.addOption("--socket-timeout", "15")
+            req.addOption("--cache-dir", java.io.File(App.instance.cacheDir, "ytdlp").apply { mkdirs() }.absolutePath)
+            try { out = ytdlpExecute(req, "search-${System.nanoTime()}"); break }
+            catch (e: com.bibliotecayt.player.ResolveCancelled) { if (++tries >= 3) throw java.io.IOException("La búsqueda se interrumpió varias veces porque se estaba cargando una canción"); delay(1500) }
+        }
+        return withContext(Dispatchers.Default) { parseFlat(out, query) }
+    }
+
+    private fun parseFlat(out: String, query: String): List<Remote> {
         val s = out.indexOf('{'); val e = out.lastIndexOf('}')
-        if (s < 0 || e <= s) return@withContext emptyList<Remote>()
-        val arr = JSONObject(out.substring(s, e + 1)).optJSONArray("entries") ?: return@withContext emptyList<Remote>()
-        val res = ArrayList<Remote>()
+        if (s < 0 || e <= s) return emptyList()
+        val arr = JSONObject(out.substring(s, e + 1)).optJSONArray("entries") ?: return emptyList()
+        val cands = ArrayList<YtCand>()
+        val raw = HashMap<String, JSONObject>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.str("id") ?: continue
             if (id.length != 11) continue
-            val raw = o.str("title") ?: continue
-            val up = o.str("channel") ?: o.str("uploader")
-            val (t, a) = if (up?.endsWith(" - Topic") == true) raw to up.removeSuffix(" - Topic") else cleanMeta(raw, up)
-            res.add(Remote(id, t, a, null, o.optDouble("duration", 0.0).toLong(), "https://i.ytimg.com/vi/$id/hqdefault.jpg"))
+            raw[id] = o
+            cands.add(YtCand(id, o.str("title") ?: "", o.str("channel") ?: o.str("uploader") ?: "", o.optDouble("duration", 0.0).toLong(), i))
         }
-        res
+        val res = ArrayList<Remote>()
+        for (c in if (query.isBlank()) cands else rankYtResults(query, cands)) {     // sin búsqueda (radio) se respeta el orden de YouTube
+            val o = raw[c.id] ?: continue
+            val title = o.str("title") ?: continue
+            val up = o.str("channel") ?: o.str("uploader")
+            val (t, a) = if (up?.endsWith(" - Topic") == true) title to up.removeSuffix(" - Topic") else cleanMeta(title, up)
+            res.add(Remote(c.id, t, a, null, c.durationSec, "https://i.ytimg.com/vi/${c.id}/hqdefault.jpg"))
+        }
+        return res
     }
 
     /** Resultado de una búsqueda: canciones, álbumes y artistas por separado (no se mezclan). */
@@ -92,12 +125,50 @@ object Online {
      * El orden tiene en cuenta la popularidad (posición en YouTube Music) y tus artistas. Las copias se guardan en memoria.
      */
     suspend fun searchAll(q: String): SearchBundle {
-        NetPolicy.check(NetFeature.SEARCH)        // si el modo de consumo no deja buscar, se avisa en vez de gastar datos con yt-dlp
-        val key = "all:" + q.lowercase().trim() + ":" + App.settings.artistProfiles
+        NetPolicy.check(NetFeature.SEARCH)        // si el modo de consumo no deja buscar, se avisa en vez de gastar datos
+        val mode = EngineMode.of(App.settings.engine)
+        val key = "all:" + mode.id + ":" + q.lowercase().trim() + ":" + App.settings.artistProfiles
         synchronized(bundles) { bundles[key] }?.let { return it }
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val out = try {
+            when (mode) {
+                EngineMode.YTDLP -> searchYtdlp(q)
+                EngineMode.INNERTUBE -> searchInnerTube(q, ytdlpBackup = true)
+                EngineMode.RACE -> searchRace(q)
+            }
+        } catch (e: NetBlocked) { throw e
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) { playMetrics.search(mode.id, android.os.SystemClock.elapsedRealtime() - t0, false); throw e }
+        playMetrics.search(mode.id, android.os.SystemClock.elapsedRealtime() - t0, true)
+        if (out.songs.isNotEmpty() || out.albums.isNotEmpty() || out.artists.isNotEmpty()) synchronized(bundles) { bundles[key] = out }
+        return out
+    }
+
+    /**
+     * Only YouTube-DLP: yt-dlp busca las canciones. Los álbumes y artistas (YouTube Music, solo si los perfiles de artista están
+     * activos) se piden DESPUÉS, nunca a la vez, y sin esos perfiles InnerTube no se usa para nada. Si yt-dlp falla no hay respaldo
+     * de InnerTube en este modo: se informa el error.
+     */
+    private suspend fun searchYtdlp(q: String): SearchBundle {
+        val songs = flat("ytsearch20:$q", 20, query = q)
+        if (!(App.settings.artistProfiles && NetPolicy.allowed(NetFeature.ARTISTS))) return SearchBundle(songs, emptyList(), emptyList())
+        val (albumHits, artistHits) = coroutineScope {
+            val ad = async(Dispatchers.IO) { try { InnerTube.searchAlbums(q) } catch (e: NetBlocked) { throw e } catch (e: Exception) { emptyList() } }
+            val rd = async(Dispatchers.IO) { try { InnerTube.searchArtists(q) } catch (e: NetBlocked) { emptyList() } catch (e: Exception) { emptyList() } }
+            ad.await() to rd.await()
+        }
+        val best = bestAlbumMatch(q, albumHits)
+        val albumTracks = best?.let { b -> try { withContext(Dispatchers.IO) { InnerTube.albumTracks(b.browseId, b.name, b.artist) } } catch (e: NetBlocked) { throw e } catch (e: Exception) { null } }
+        val ordered = if (albumTracks != null) orderResults(q, songs, albumTracks, heardArtists()) else songs
+        return SearchBundle(ordered, relevantAlbums(q, albumHits, best), relevantArtists(q, artistHits))
+    }
+
+    /** InnerTube primero (comportamiento de siempre); si no encuentra nada válido, yt-dlp de respaldo. */
+    private suspend fun searchInnerTube(q: String, ytdlpBackup: Boolean): SearchBundle {
         val wantArtists = App.settings.artistProfiles && NetPolicy.allowed(NetFeature.ARTISTS)
+        var innerFailure: Exception? = null
         val (songs, albumHits, artistHits) = coroutineScope {
-            val sd = async(Dispatchers.IO) { try { InnerTube.searchSongs(q) } catch (e: NetBlocked) { throw e } catch (e: Exception) { emptyList() } }
+            val sd = async(Dispatchers.IO) { try { InnerTube.searchSongs(q) } catch (e: NetBlocked) { throw e } catch (e: Exception) { innerFailure = e; emptyList() } }
             val ad = async(Dispatchers.IO) { try { InnerTube.searchAlbums(q) } catch (e: NetBlocked) { throw e } catch (e: Exception) { emptyList() } }
             val rd = async(Dispatchers.IO) {
                 if (!wantArtists) emptyList() else try { InnerTube.searchArtists(q) } catch (e: NetBlocked) { emptyList() } catch (e: Exception) { emptyList() }
@@ -107,10 +178,40 @@ object Online {
         val best = bestAlbumMatch(q, albumHits)
         val albumTracks = best?.let { b -> try { withContext(Dispatchers.IO) { InnerTube.albumTracks(b.browseId, b.name, b.artist) } } catch (e: NetBlocked) { throw e } catch (e: Exception) { null } }
         val ordered = orderResults(q, songs, albumTracks, heardArtists())
-        val finalSongs = if (ordered.isNotEmpty()) ordered else flat("ytsearch20:$q", 20)
-        val out = SearchBundle(finalSongs, relevantAlbums(q, albumHits, best), relevantArtists(q, artistHits))
-        if (finalSongs.isNotEmpty() || out.albums.isNotEmpty() || out.artists.isNotEmpty()) synchronized(bundles) { bundles[key] = out }
-        return out
+        val finalSongs = when {
+            ordered.isNotEmpty() -> ordered
+            ytdlpBackup -> flat("ytsearch20:$q", 20, query = q)     // respaldo: InnerTube no encontró resultados válidos
+            else -> throw java.io.IOException(innerFailure?.message ?: "InnerTube no devolvió resultados")
+        }
+        return SearchBundle(finalSongs, relevantAlbums(q, albumHits, best), relevantArtists(q, artistHits))
+    }
+
+    /** Carrera: InnerTube y yt-dlp a la vez; gana el primero con canciones y el otro se cancela (se corta el proceso de yt-dlp). */
+    private suspend fun searchRace(q: String): SearchBundle = coroutineScope {
+        val inner = async { runCatching { searchInnerTube(q, ytdlpBackup = false) } }
+        val yt = async { runCatching { SearchBundle(flat("ytsearch20:$q", 20, query = q), emptyList(), emptyList()) } }
+        val pending = mutableListOf(inner, yt)
+        var winner: SearchBundle? = null
+        var lastErr: Throwable? = null
+        while (pending.isNotEmpty() && winner == null) {
+            val (d, r) = select<Pair<kotlinx.coroutines.Deferred<Result<SearchBundle>>, Result<SearchBundle>>> {
+                pending.forEach { dd -> dd.onAwait { res -> dd to res } }
+            }
+            pending.remove(d)
+            r.onSuccess { if (it.songs.isNotEmpty()) winner = it }.onFailure { if (it is NetBlocked) throw it; lastErr = it }
+        }
+        pending.forEach { it.cancel() }      // el perdedor se cancela: yt-dlp se corta de verdad y se libera su turno
+        // si ganó yt-dlp, los álbumes y artistas se completan después con InnerTube (ya no compite con nadie)
+        val w = winner ?: throw (lastErr ?: java.io.IOException("Sin resultados"))
+        if (w.albums.isEmpty() && w.artists.isEmpty() && App.settings.artistProfiles && NetPolicy.allowed(NetFeature.ARTISTS)) {
+            runCatching { searchYtdlpMetaOnly(q, w.songs) }.getOrNull() ?: w
+        } else w
+    }
+
+    private suspend fun searchYtdlpMetaOnly(q: String, songs: List<Remote>): SearchBundle {
+        val albumHits = try { withContext(Dispatchers.IO) { InnerTube.searchAlbums(q) } } catch (e: NetBlocked) { throw e } catch (e: Exception) { emptyList() }
+        val artistHits = try { withContext(Dispatchers.IO) { InnerTube.searchArtists(q) } } catch (e: NetBlocked) { emptyList() } catch (e: Exception) { emptyList() }
+        return SearchBundle(songs, relevantAlbums(q, albumHits, bestAlbumMatch(q, albumHits)), relevantArtists(q, artistHits))
     }
 
     /** Solo las canciones (para quien no necesita álbumes ni artistas). */

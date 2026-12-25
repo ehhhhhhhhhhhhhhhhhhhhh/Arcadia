@@ -124,6 +124,8 @@ class AppSettings(ctx: Context) {
     var prefetch by Pref(sp, "prefetch", true)            // precargar la próxima canción
     var streamQualityMobile by Pref(sp, "streamqm", "best")
     var prefetchWifiOnly by Pref(sp, "prefwifi", false)
+    var prefetchMode by Pref(sp, "prefmode", "smart")        // smart = 25 s de la siguiente + el resto mientras suena; full = la siguiente entera
+    var engine by Pref(sp, "engine", "ytdlp")                // ytdlp | innertube | race (ver EngineMode)
     var prefetchSeconds by Pref(sp, "prefsec", 25)
 
     // ---- Gestos de deslizar, vibración y nombres propios ----
@@ -228,6 +230,7 @@ class AppSettings(ctx: Context) {
 
     // ---- Biblioteca ----
     var azIndex by Pref(sp, "azindex", true)
+    var fastScroll by Pref(sp, "fastscroll", true)          // manija de desplazamiento rápido cuando no hay índice A–Z
     var azLetters by Pref(sp, "azletters", true)            // mostrar la letra grande al arrastrar
     var azRail by Pref(sp, "azrail", true)                  // mostrar el indicador lateral
     var azStyle by Pref(sp, "azstyle", "rail")              // rail | wheel | bubble

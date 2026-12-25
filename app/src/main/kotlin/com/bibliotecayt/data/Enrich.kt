@@ -82,23 +82,53 @@ object Enrich {
         SongInfo(al, yr, gn, no, lb)
     }
 
-    /** Completa las canciones descargadas a las que les falta álbum o año. [onProgress] recibe (hechas, total). */
-    suspend fun fillMissing(onProgress: (Int, Int) -> Unit): Int {
+    /** Completa una canción de la biblioteca y guarda lo que encontró. Devuelve true si cambió algo. */
+    private suspend fun enrichStored(t: Track): Boolean {
         val dao = App.db.dao()
-        val todo = dao.musicOnce().filter { it.videoId.isNotBlank() && (it.album.isNullOrBlank() || it.year <= 0) }
+        val info = complete(t.videoId, t.title, t.artist, t.durationSec, t.album, t.year, t.genre, t.trackNo, t.label,
+            useDescription = t.videoId.length == 11)
+        if (info.album == t.album && info.year == t.year && info.genre == t.genre && info.trackNo == t.trackNo && info.label == t.label) return false
+        dao.fillMeta(t.id, info.album, info.year, info.genre, info.trackNo, info.label)
+        if (info.album != t.album) dao.mirrorSongMeta(t.videoId, t.title, t.artist, info.album)
+        return true
+    }
+
+    /** Completa (a mano, desde Ajustes) las canciones descargadas a las que les falta álbum, año o género. [onProgress] recibe (hechas, total). */
+    suspend fun fillMissing(onProgress: (Int, Int) -> Unit): Int {
+        val todo = App.db.dao().musicOnce().filter { it.videoId.isNotBlank() && metaNeeds(it.album, it.year, it.genre) }
         var changed = 0
         todo.forEachIndexed { i, t ->
             onProgress(i, todo.size)
-            val info = complete(t.videoId, t.title, t.artist, t.durationSec, t.album, t.year, t.genre, t.trackNo, t.label,
-                useDescription = t.videoId.length == 11)
-            if (info.album != t.album || info.year != t.year || info.genre != t.genre || info.trackNo != t.trackNo || info.label != t.label) {
-                dao.fillMeta(t.id, info.album, info.year, info.genre, info.trackNo, info.label)
-                if (info.album != t.album) dao.mirrorSongMeta(t.videoId, t.title, t.artist, info.album)
-                changed++
-            }
+            if (enrichStored(t)) changed++
             delay(1500)   // iTunes limita a ~20 consultas por minuto
         }
         onProgress(todo.size, todo.size)
+        return changed
+    }
+
+    private val triedPrefs get() = App.instance.getSharedPreferences("meta_auto", android.content.Context.MODE_PRIVATE)
+
+    /**
+     * Completado AUTOMÁTICO en segundo plano: unos segundos después de abrir la app revisa de a poco las canciones que
+     * no tienen álbum, año o género (si «Completar año y datos extra solos» está activo y el modo de consumo lo permite).
+     * Lo que no se encuentra no se vuelve a intentar hasta pasadas dos semanas.
+     */
+    suspend fun autoFill(): Int {
+        if (!App.settings.metaAuto || !NetPolicy.allowed(NetFeature.META)) return 0
+        val sp = triedPrefs
+        val rows = App.db.dao().musicOnce()
+        val tried = rows.mapNotNull { t -> t.videoId.takeIf { it.isNotBlank() }?.let { it to sp.getLong("t_$it", 0L) } }.filter { it.second > 0L }.toMap()
+        val batch = metaBatch(rows.map { MetaRow(it.id, it.videoId, it.album, it.year, it.genre) }, tried, System.currentTimeMillis())
+        val byId = rows.associateBy { it.id }
+        var changed = 0
+        for (b in batch) {
+            val t = byId[b.id] ?: continue
+            try {
+                if (enrichStored(t)) changed++
+                sp.edit().putLong("t_${t.videoId}", System.currentTimeMillis()).apply()
+            } catch (e: CancellationException) { throw e } catch (e: NetBlocked) { break } catch (e: Exception) { }
+            delay(1500)
+        }
         return changed
     }
 }

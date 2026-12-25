@@ -6,6 +6,7 @@ const val SYS_RECENT_ADDED = -3L
 const val SYS_RECENT_PLAYED = -4L
 const val SYS_MOST_PLAYED = -5L
 const val SYS_UNPLAYED = -6L
+const val SYS_DOWNLOADED = -7L
 
 /** Las listas que se calculan solas (todas menos Favoritas, que guarda canciones de verdad). */
 fun isVirtualList(id: Long): Boolean = id <= SYS_ALL
@@ -15,6 +16,7 @@ data class SysList(val id: Long, val name: String)
 
 val SYS_LISTS = listOf(
     SysList(SYS_ALL, "Todas las canciones"),
+    SysList(SYS_DOWNLOADED, "Descargadas"),
     SysList(FAV_ID, "Favoritas"),
     SysList(SYS_RECENT_ADDED, "Agregadas recientemente"),
     SysList(SYS_RECENT_PLAYED, "Reproducidas recientemente"),
@@ -49,6 +51,9 @@ fun recentlyPlayed(lib: List<LibSong>, played: Collection<Played>, limit: Int = 
     return played.filter { it.lastAt > 0 }.sortedByDescending { it.lastAt }.take(limit)
         .map { p -> byVid[p.videoId] ?: fromHistory(p) }
 }
+
+/** Todo lo que está descargado en el teléfono (suena sin conexión). */
+fun downloadedOnly(lib: List<LibSong>): List<LibSong> = lib.filter { it.downloaded }
 
 /** Descargadas que todavía no escuchaste ni una vez. */
 fun unplayed(lib: List<LibSong>, played: Map<String, Played>): List<LibSong> =

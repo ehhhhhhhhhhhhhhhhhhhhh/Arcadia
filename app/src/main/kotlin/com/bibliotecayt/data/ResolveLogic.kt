@@ -9,7 +9,24 @@ package com.bibliotecayt.data
  *  - una vía que falló varias veces seguidas se pasa al final un rato (interruptor), para no pagarla en cada canción;
  *  - la URL se comprueba con una petición mínima antes de entregarla (si da 403/404 se descarta y gana otra vía).
  */
-enum class Strategy(val label: String) { VR("InnerTube (VR)"), EMBED("InnerTube (embebido)"), YTDLP("yt-dlp") }
+enum class Strategy(val label: String) {
+    VR("InnerTube (VR)"), EMBED("InnerTube (embebido)"), YTDLP("yt-dlp"),
+    YTDLP_ALT("yt-dlp (cliente alternativo)"), YTDLP_COMPAT("yt-dlp (formato compatible)");
+    val isYtDlp: Boolean get() = this == YTDLP || this == YTDLP_ALT || this == YTDLP_COMPAT
+}
+
+/**
+ * Motor de búsqueda y extracción de audio (Ajustes → Audio en la nube y caché).
+ *  - YTDLP:      solo yt-dlp (predeterminado en instalaciones nuevas). Si una estrategia falla se prueba otra DE yt-dlp; nunca InnerTube.
+ *  - INNERTUBE:  InnerTube primero; yt-dlp solo como respaldo cuando InnerTube no consiguió un audio válido.
+ *  - RACE:       InnerTube y yt-dlp a la vez; gana el primer resultado realmente válido y el otro se cancela (gasta más datos y CPU).
+ */
+enum class EngineMode(val id: String, val label: String) {
+    YTDLP("ytdlp", "Only YouTube-DLP (recomendado)"),
+    INNERTUBE("innertube", "InnerTube primero (yt-dlp de respaldo)"),
+    RACE("race", "Carrera simultánea (más datos y CPU)");
+    companion object { fun of(id: String?): EngineMode = values().firstOrNull { it.id == id } ?: YTDLP }
+}
 
 data class PlanStep(val strategy: Strategy, val delayMs: Long)
 
@@ -99,7 +116,43 @@ object ResolvePlan {
     }
 
     /** ¿Vale la pena comprobar la URL antes de entregarla? Con 5 aciertos seguidos de esa vía deja de hacerse (ahorra ~0,2 s). */
-    fun shouldProbe(h: StrategyHealth, s: Strategy): Boolean = s != Strategy.YTDLP && h.okStreak(s) < 5
+    fun shouldProbe(h: StrategyHealth, s: Strategy): Boolean = s.isYtDlp || h.okStreak(s) < 5
+
+    // ---------------- 6.4: planes por motor ----------------
+    /** Escalera de yt-dlp: cada peldaño cambia algo real (cliente de YouTube o formato), no repite lo mismo. */
+    val YT_LADDER = listOf(Strategy.YTDLP, Strategy.YTDLP_ALT, Strategy.YTDLP_COMPAT)
+
+    /** Cuánto se espera en total por motor antes de rendirse (yt-dlp en frío con QuickJS puede tardar 15-25 s por intento). */
+    fun deadlineMs(mode: EngineMode): Long = when (mode) {
+        EngineMode.YTDLP -> 100_000L
+        EngineMode.INNERTUBE -> 70_000L
+        EngineMode.RACE -> 80_000L
+    }
+
+    /** Tope de cada ejecución de yt-dlp según el peldaño. */
+    fun ytdlpTimeoutS(s: Strategy): Long = if (s == Strategy.YTDLP) 35L else 30L
+
+    private fun ytSteps(h: StrategyHealth, now: Long, avoid: Set<Strategy>, firstDelay: Long): List<PlanStep> {
+        val healthy = YT_LADDER.filter { !h.tripped(it, now) && it !in avoid }
+        val avoided = YT_LADDER.filter { !h.tripped(it, now) && it in avoid }
+        val down = YT_LADDER.filter { h.tripped(it, now) }
+        // los peldaños se recorren EN ORDEN (cada uno arranca cuando falla el anterior); los «caídos» van al final
+        return (healthy + avoided + down).mapIndexed { i, s -> PlanStep(s, if (i == 0) firstDelay else LAST_RESORT_MS) }
+    }
+
+    /**
+     * Plan según el motor elegido. [ytdlpAllowed] = false para la precarga rápida (nunca lanza yt-dlp a ciegas).
+     * Los pasos con retardo [LAST_RESORT_MS] arrancan solo cuando todo lo anterior ya falló (no los dispara el reloj).
+     */
+    fun planFor(mode: EngineMode, h: StrategyHealth, now: Long, ytdlpAllowed: Boolean, avoid: Set<Strategy> = emptySet()): List<PlanStep> {
+        val inner = plan(h, now, false, avoid)                       // VR y embebido (las dos son InnerTube)
+        val yt = ytSteps(h, now, avoid, 0L)
+        return when (mode) {
+            EngineMode.YTDLP -> if (ytdlpAllowed) yt else emptyList()
+            EngineMode.INNERTUBE -> if (ytdlpAllowed) inner + yt.map { PlanStep(it.strategy, LAST_RESORT_MS) } else inner
+            EngineMode.RACE -> if (!ytdlpAllowed) inner else (inner + yt).sortedBy { it.delayMs }   // estable: a igual retardo va primero InnerTube
+        }
+    }
 }
 
 /**
@@ -186,6 +239,30 @@ fun ytdlpOptions(quality: String, cacheDir: String): List<Pair<String, String?>>
         else -> "bestaudio[ext=m4a]/bestaudio"
     },
 )
+
+/**
+ * Opciones de yt-dlp según el peldaño de la escalera:
+ *  - YTDLP:        las de siempre (yt-dlp elige sus clientes; el motor de JavaScript lo aporta la biblioteca).
+ *  - YTDLP_ALT:    otro cliente de YouTube que no depende del desafío de JavaScript (los nombres que el yt-dlp instalado no conozca se ignoran).
+ *  - YTDLP_COMPAT: otro formato: prefiere el contenedor contrario y acepta cualquier audio (incluido un video con audio).
+ */
+const val YT_ALT_CLIENTS = "youtube:player_client=visionos,tv_simply"
+
+fun ytdlpOptionsFor(s: Strategy, quality: String, cacheDir: String): List<Pair<String, String?>> {
+    val base = ytdlpOptions(quality, cacheDir)
+    return when (s) {
+        Strategy.YTDLP_ALT -> base + ("--extractor-args" to YT_ALT_CLIENTS)
+        Strategy.YTDLP_COMPAT -> base.filter { it.first != "-f" } + ("-f" to "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best[acodec!=none]")
+        else -> base
+    }
+}
+
+/** ¿El mensaje de yt-dlp apunta a una restricción de YouTube (inicio de sesión, bot, edad, región)? */
+fun looksLikeAuthWall(message: String?): Boolean {
+    val m = message?.lowercase() ?: return false
+    return listOf("sign in", "login_required", "not a bot", "confirm your age", "age-restricted", "private video", "members-only",
+        "not available in your country", "this video is not available").any { it in m }
+}
 
 /** Salida de `--print "%(id)s|%(urls)s"` para varias canciones: una línea «id|https://…» por canción que se pudo resolver. */
 fun parseBatchOutput(text: String): Map<String, String> {

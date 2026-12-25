@@ -39,6 +39,7 @@ object UpdateUi {
     var failureDetail by mutableStateOf("")
     var needsInstallPermission by mutableStateOf(false)   // hay que enviar al usuario a «Instalar apps desconocidas»
     var readyToInstall by mutableStateOf(false)
+    var installing by mutableStateOf(false)         // se pidió la instalación y se espera a Android (muestra la guía paso a paso)
     var confirmMetered by mutableStateOf(false)    // avisar que se gastan datos móviles antes de bajar
     var dialogOpen by mutableStateOf(true)         // el aviso se puede cerrar sin perder el estado
     var checking by mutableStateOf(false)
@@ -125,6 +126,8 @@ object AppUpdater {
     fun onLaunch() {
         val me = installed()
         val expected = sp.getInt("installing_code", 0)
+        UpdateUi.installing = false
+        UpdatedNotice.cancel(ctx)
         if (expected != 0) {
             if (me.versionCode >= expected) {
                 sp.edit().remove("installing_code").remove("manifest").remove("post_code").remove("post_until").apply()
@@ -343,17 +346,31 @@ object AppUpdater {
         }
     }
 
-    /** Instala el APK ya verificado. Android muestra su propia confirmación: no se puede (ni se intenta) saltear. */
+    /**
+     * Instala el APK ya verificado. Android muestra su propia confirmación: no se puede (ni se intenta) saltear.
+     * Todo el trabajo pesado (verificar de nuevo y copiar el APK a Android) corre en un hilo de fondo: antes se hacía en el
+     * principal y la pantalla se trababa. Mientras tanto [UpdateUi.installing] muestra una guía de lo que va a pasar.
+     */
     fun install(m: UpdateManifest? = null) {
+        if (UpdateUi.installing) return
         val mm = m ?: ((UpdateUi.decision as? UpdateDecision.Offer)?.m ?: (UpdateUi.decision as? UpdateDecision.Forced)?.m) ?: return
+        UpdateUi.installing = true
+        App.scope.launch(Dispatchers.IO) {
+            val committed = try { installNow(mm) } catch (e: Throwable) { fail(DownloadFailure.IO, "No se pudo iniciar la instalación: " + (e.message ?: "").take(100)); false }
+            if (!committed) UpdateUi.installing = false
+        }
+    }
+
+    /** true si la instalación quedó entregada a Android (ahí se espera su respuesta). */
+    private fun installNow(mm: UpdateManifest): Boolean {
         val apk = apkFile(mm)
-        if (!apk.exists() || sp.getString("verified_apk", "") != apk.name) { UpdateUi.readyToInstall = false; return }
-        if (!canInstall()) { UpdateUi.needsInstallPermission = true; return }
+        if (!apk.exists() || sp.getString("verified_apk", "") != apk.name) { UpdateUi.readyToInstall = false; return false }
+        if (!canInstall()) { UpdateUi.needsInstallPermission = true; return false }
         UpdateUi.needsInstallPermission = false
         // última comprobación antes de instalar (por si el archivo cambió en disco)
         val p = verify(apk, mm)
-        if (p != null) { apk.delete(); sp.edit().remove("verified_apk").apply(); UpdateUi.readyToInstall = false; fail(DownloadFailure.VERIFY, p.text); return }
-        runCatching {
+        if (p != null) { apk.delete(); sp.edit().remove("verified_apk").apply(); UpdateUi.readyToInstall = false; fail(DownloadFailure.VERIFY, p.text); return false }
+        return runCatching {
             val pi = ctx.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(ctx.packageName)
@@ -368,17 +385,23 @@ object AppUpdater {
                 s.commit(PendingIntent.getBroadcast(ctx, id, intent, flags).intentSender)
             }
             UpdateUi.status = "Android te va a pedir confirmar la instalación."
-        }.onFailure {
+            true
+        }.getOrElse {
             sp.edit().remove("installing_code").apply()
             fail(DownloadFailure.IO, "No se pudo iniciar la instalación: " + (it.message ?: "").take(100))
+            false
         }
     }
 
     /** Resultado que informa Android (lo llama InstallResultReceiver). */
     fun onInstallResult(status: Int, message: String?) {
+        if (status != PackageInstaller.STATUS_SUCCESS) UpdateUi.installing = false
         when (status) {
             PackageInstaller.STATUS_SUCCESS -> UpdateUi.status = "Instalación completada."
-            PackageInstaller.STATUS_FAILURE_ABORTED -> { sp.edit().remove("installing_code").apply(); UpdateUi.status = "Instalación cancelada. Podés reintentar cuando quieras." }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                sp.edit().remove("installing_code").apply(); UpdateUi.status = "Instalación cancelada. Podés reintentar cuando quieras."
+                UpdateUi.dialogOpen = true; toast("Instalación cancelada")
+            }
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> {
                 sp.edit().remove("installing_code").remove("verified_apk").apply()
                 fail(DownloadFailure.VERIFY, "Android rechazó el paquete por firma incompatible (${message ?: ""}). No se tocó nada de tu biblioteca.")

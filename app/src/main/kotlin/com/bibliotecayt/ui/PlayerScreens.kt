@@ -501,11 +501,15 @@ private fun QueueScreen(insets: WindowInsets, onClose: () -> Unit) {
         QueueMirror<MediaItem> { it.mediaId }.also { it.reconcile(PlayerController.queue(), PlayerController.currentIndex, System.currentTimeMillis()) }
     }
     var rows by remember { mutableStateOf(mirror.rows()) }
-    LaunchedEffect(PlayerController.queueVersion, PlayerController.currentIndex) {
-        if (mirror.reconcile(PlayerController.queue(), PlayerController.currentIndex, System.currentTimeMillis())) rows = mirror.rows()
+    // Mientras arrastrás una fila la copia local manda: si la cola real (todavía sin el cambio) la pisaba pasado el plazo,
+    // la fila volvía a su lugar a mitad del gesto y la lista quedaba "trabada" (sobre todo al subir una canción muy arriba).
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(PlayerController.queueVersion, PlayerController.currentIndex, dragging) {
+        if (!dragging && mirror.reconcile(PlayerController.queue(), PlayerController.currentIndex, System.currentTimeMillis())) rows = mirror.rows()
     }
     // Pasado el plazo sin cambios, si la copia no coincide con la cola real (una orden falló), manda la real.
-    LaunchedEffect(rows) {
+    LaunchedEffect(rows, dragging) {
+        if (dragging) return@LaunchedEffect
         delay(QueueMirror.GRACE_MS + 100)
         if (mirror.reconcile(PlayerController.queue(), PlayerController.currentIndex, System.currentTimeMillis())) rows = mirror.rows()
     }
@@ -515,9 +519,12 @@ private fun QueueScreen(insets: WindowInsets, onClose: () -> Unit) {
     val ls = rememberLazyListState(initialFirstVisibleItemIndex = mirror.currentIndex().coerceIn(0, mirror.size))
     val reorder = rememberReorder(ls, 1,
         onMove = { a, b -> if (mirror.move(a, b, System.currentTimeMillis())) rows = mirror.rows() },
-        onDrop = { a, b -> if (a != b) PlayerController.moveQueue(a, b) },
+        onDrop = { a, b -> if (a != b) { mirror.touch(System.currentTimeMillis()); PlayerController.moveQueue(a, b) } },
         onRemove = { i -> mirror.remove(i, System.currentTimeMillis())?.let { PlayerController.removeFromQueue(i); rows = mirror.rows() } })
 
+    SideEffect { if (dragging != (reorder.key != null)) dragging = reorder.key != null }
+    // mientras se arrastra se mantiene "edición en curso" para que la cola real no pise la copia
+    LaunchedEffect(reorder.key) { while (reorder.key != null) { mirror.touch(System.currentTimeMillis()); delay(300) } }
     // al acercarse al final pide más canciones (cola infinita)
     val nearEnd by remember { derivedStateOf { val l = ls.layoutInfo; l.totalItemsCount > 0 && (l.visibleItemsInfo.lastOrNull()?.index ?: 0) >= l.totalItemsCount - 4 } }
     LaunchedEffect(nearEnd, rows.size) { if (nearEnd && !PlayerController.extending && reorder.key == null) PlayerController.loadMore() }

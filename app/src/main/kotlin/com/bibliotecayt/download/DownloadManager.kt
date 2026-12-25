@@ -18,6 +18,11 @@ import com.bibliotecayt.data.backoffMs
 import com.bibliotecayt.data.downscaleCover
 import com.bibliotecayt.data.isRetryable
 import com.bibliotecayt.data.validateDownload
+import com.bibliotecayt.data.downloadErrorSummary
+import com.bibliotecayt.player.MediaCache
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
 import com.bibliotecayt.data.md5
 import com.bibliotecayt.data.safeName
 import com.yausername.youtubedl_android.YoutubeDL
@@ -239,17 +244,31 @@ object DownloadManager {
             while (done == null) {
                 attempt++
                 try {
-                    try {
-                        exec(infoFile)
+                    val cand: File = try {
+                        try {
+                            exec(infoFile)
+                        } catch (e: Throwable) {
+                            if (infoFile == null || canceled()) throw e
+                            tmp.listFiles()?.forEach { if (it != infoFile) it.deleteRecursively() }
+                            exec(null)
+                        }
+                        tmp.listFiles()
+                            ?.filter { it.isFile && it.name.startsWith("out.") && it.extension.lowercase() in exts }
+                            ?.maxByOrNull { it.length() }
+                            ?: error("No se generó el archivo")
                     } catch (e: Throwable) {
-                        if (infoFile == null || canceled()) throw e
+                        // Plan B (solo audio): si yt-dlp no pudo, se baja el MISMO audio que suena en el reproductor,
+                        // por la misma vía que ya funciona (resolver + HTTP), sin yt-dlp ni ffmpeg.
+                        if (canceled() || e is NetBlocked || j.isVideo || !Security.isVideoId(j.videoId)) throw e
+                        patch(j.id) { it.copy(note = "Probando otra vía de descarga…", progress = 0f) }
                         tmp.listFiles()?.forEach { if (it != infoFile) it.deleteRecursively() }
-                        exec(null)
+                        try {
+                            directAudio(j, tmp) { canceled() }
+                        } catch (e2: Throwable) {
+                            if (canceled()) throw e2
+                            throw IllegalStateException("yt-dlp: ${downloadErrorSummary(e.message)} · vía directa: ${downloadErrorSummary(e2.message)}", e)
+                        } finally { patch(j.id) { it.copy(note = null) } }
                     }
-                    val cand = tmp.listFiles()
-                        ?.filter { it.isFile && it.name.startsWith("out.") && it.extension.lowercase() in exts }
-                        ?.maxByOrNull { it.length() }
-                        ?: error("No se generó el archivo")
                     if (App.settings.dlValidate) {
                         val v = validateDownload(cand.length(), probeSeconds(cand), j.durationSec)
                         if (!v.ok) { cand.delete(); error(v.reason) }       // un archivo malo nunca llega a la biblioteca
@@ -270,7 +289,12 @@ object DownloadManager {
             val base = safeName(j.title)
             val size = out.length()
             com.bibliotecayt.data.DataMeter.add("downloads", size)
-            val tree = App.settings.downloadDir
+            // Si la carpeta elegida ya no está disponible (permiso perdido, tarjeta quitada), se guarda en la carpeta de la app
+            // en vez de fallar después de haber gastado la descarga.
+            val tree = App.settings.downloadDir.let { t ->
+                if (t.isBlank() || safUsable(t)) t
+                else { com.bibliotecayt.data.toast("La carpeta de descargas elegida no está disponible: guardé en la carpeta de la app"); "" }
+            }
             val finalPath: String
             if (tree.isBlank()) {
                 val dir = if (j.isVideo) File(root, "Videos") else File(root, "Musica/${safeName(j.artist)}")
@@ -315,6 +339,46 @@ object DownloadManager {
         }
     }
 
+    /**
+     * Plan B de descarga: copia el audio completo desde la misma fuente que usa el reproductor.
+     * El archivo queda en el formato original de YouTube (m4a o webm/opus); no se convierte a MP3.
+     */
+    @OptIn(UnstableApi::class)
+    private fun directAudio(j: DlJob, tmp: File, canceled: () -> Boolean): File {
+        val raw = File(tmp, "direct.part")
+        val ds = MediaCache.directFactory("downloads").createDataSource()
+        try {
+            val len = ds.open(DataSpec(Uri.parse("ytstream:${j.videoId}")))
+            var total = 0L
+            var lastPct = -1
+            raw.outputStream().buffered().use { o ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    if (canceled()) error("Cancelada")
+                    val n = ds.read(buf, 0, buf.size)
+                    if (n == C.RESULT_END_OF_INPUT) break
+                    o.write(buf, 0, n)
+                    total += n
+                    if (len > 0) {
+                        val pct = (total * 100 / len).toInt()
+                        if (pct != lastPct) { lastPct = pct; patch(j.id) { it.copy(progress = pct / 100f) } }
+                    }
+                }
+            }
+            if (len > 0 && total < len) error("La descarga quedó cortada")
+        } finally { runCatching { ds.close() } }
+        // el contenedor se reconoce por los primeros bytes (no por el nombre)
+        val head = ByteArray(12).also { h -> raw.inputStream().use { it.read(h) } }
+        val ext = when {
+            head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() && head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte() -> "m4a"
+            head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte() -> "webm"
+            else -> error("Formato de audio desconocido")
+        }
+        val out = File(tmp, "out.$ext")
+        if (!raw.renameTo(out)) { raw.copyTo(out, true); raw.delete() }
+        return out
+    }
+
     /** Duración real del archivo en segundos (equivalente a ffprobe: el propio Android lee el contenedor). null si no se pudo leer. */
     private fun probeSeconds(f: File): Double? = runCatching {
         val r = MediaMetadataRetriever()
@@ -323,6 +387,9 @@ object DownloadManager {
             r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { it / 1000.0 }
         } finally { runCatching { r.release() } }
     }.getOrNull()
+
+    private fun safUsable(tree: String): Boolean =
+        runCatching { DocumentFile.fromTreeUri(App.instance, Uri.parse(tree))?.let { it.exists() && it.canWrite() } == true }.getOrDefault(false)
 
     /** Una portada por URL (las canciones de un mismo álbum comparten el archivo): menos espacio. */
     private fun downloadThumb(j: DlJob): String? {

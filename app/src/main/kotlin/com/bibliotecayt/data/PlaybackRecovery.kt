@@ -11,7 +11,7 @@ package com.bibliotecayt.data
  *  - Una espera larga no es una falla si hay progreso (el buffer crece) o si todavía se está resolviendo el enlace.
  */
 
-enum class FailKind { NETWORK, TIMEOUT, EXPIRED, BAD_DATA, LOCAL_FILE, OTHER }
+enum class FailKind { NETWORK, TIMEOUT, EXPIRED, BAD_DATA, INCOMPATIBLE, LOCAL_FILE, OTHER }
 
 enum class RecoverAction { RETRY_SAME, REFRESH_URL, YTDLP, WAIT_NETWORK, SKIP_NEXT, STOP }
 
@@ -49,11 +49,12 @@ fun recoverStep(kind: FailKind, attempt: Int, maxAttempts: Int, hasNext: Boolean
     if (attempt > max) return giveUp(name, reasonOf(kind), hasNext, autoSkip)
     val step = when {
         attempt == 1 && (kind == FailKind.NETWORK || kind == FailKind.TIMEOUT) -> RecoverAction.RETRY_SAME   // corte momentáneo: mismo enlace
+        kind == FailKind.INCOMPATIBLE -> RecoverAction.YTDLP                                                // otro formato: peldaño «compatible» de yt-dlp
         attempt == 1 -> RecoverAction.REFRESH_URL                                                         // enlace vencido o rechazado
         attempt == 2 -> RecoverAction.REFRESH_URL
         else -> RecoverAction.YTDLP
     }
-    val purge = kind == FailKind.BAD_DATA && attempt >= 2                                                    // solo con datos corruptos
+    val purge = kind == FailKind.BAD_DATA                                                                  // solo con datos corruptos (o caché mezclada)
     val msg = if (attempt == 1) "Reintentando $name…" else "Reintentando $name (intento $attempt de $max)…"
     return RecoverDecision(step, backoffMs(attempt), purge, msg)
 }
@@ -63,6 +64,7 @@ private fun reasonOf(kind: FailKind): String = when (kind) {
     FailKind.TIMEOUT -> "tardó demasiado en responder"
     FailKind.EXPIRED -> "el enlace de audio ya no sirve"
     FailKind.BAD_DATA -> "el audio llegó dañado"
+    FailKind.INCOMPATIBLE -> "el formato de audio no es compatible"
     FailKind.LOCAL_FILE -> "no se pudo leer el archivo"
     FailKind.OTHER -> "hubo un error de reproducción"
 }
@@ -75,7 +77,7 @@ enum class StallVerdict { KEEP_WAITING, RETRY, WAIT_OFFLINE, GIVE_UP_OFFLINE }
 
 const val START_LIMIT_MS = 12_000L          // arranque sin avances
 const val MIDSONG_LIMIT_MS = 15_000L        // cortes a mitad de canción sin avances
-const val RESOLVE_LIMIT_MS = 30_000L        // mientras todavía se está resolviendo el enlace (yt-dlp puede tardar)
+const val RESOLVE_LIMIT_MS = 110_000L       // mientras se resuelve el enlace (la escalera de yt-dlp puede tardar; el resolvedor ya tiene su propio tope)
 const val OFFLINE_GIVEUP_MS = 90_000L       // tope de espera sin red
 
 /**

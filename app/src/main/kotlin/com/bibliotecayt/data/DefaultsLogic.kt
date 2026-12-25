@@ -9,7 +9,7 @@ package com.bibliotecayt.data
  * Pura (sin Android): se prueba en la JVM.
  */
 
-const val DEFAULTS_VERSION = 2
+const val DEFAULTS_VERSION = 3
 
 /** clave → valor de fábrica que tenía Arcadia 6.1 (los que cambian en 6.2). */
 val OLD_DEFAULTS: Map<String, Any> = linkedMapOf(
@@ -30,8 +30,16 @@ val OLD_DEFAULTS: Map<String, Any> = linkedMapOf(
     "recentlim" to 100           // 6.2: 0 = sin límite (se quitó el tope de 300)
 )
 
+/** 6.4: quien ya usaba Arcadia sigue con la carrera de vías que tenía; solo las instalaciones nuevas empiezan en «Only YouTube-DLP». */
+val OLD_DEFAULTS_V3: Map<String, Any> = linkedMapOf(
+    "engine" to "race"
+)
+
 /** Qué hay que escribir para conservar el comportamiento anterior. Vacío si la instalación es nueva o ya se migró. */
 fun defaultsToFreeze(existingInstall: Boolean, storedKeys: Set<String>, storedVersion: Int): Map<String, Any> {
     if (storedVersion >= DEFAULTS_VERSION || !existingInstall) return emptyMap()
-    return OLD_DEFAULTS.filterKeys { it !in storedKeys }
+    val out = LinkedHashMap<String, Any>()
+    if (storedVersion < 2) out.putAll(OLD_DEFAULTS)          // los valores de 6.1 solo para quien venía de 6.1 o antes
+    if (storedVersion < 3) out.putAll(OLD_DEFAULTS_V3)
+    return out.filterKeys { it !in storedKeys }
 }

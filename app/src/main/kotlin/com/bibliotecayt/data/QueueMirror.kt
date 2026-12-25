@@ -76,6 +76,9 @@ class QueueMirror<T>(private val keyOf: (T) -> String) {
         return true
     }
 
+    /** Marca "hay una edición en curso" (por ejemplo mientras se arrastra una fila): la cola real no pisa la copia. */
+    fun touch(nowMs: Long) { lastEditMs = nowMs }
+
     /** Quita una fila. Devuelve la fila quitada o null si la posición no vale. */
     fun remove(index: Int, nowMs: Long): Row<T>? {
         if (index !in rows.indices) return null

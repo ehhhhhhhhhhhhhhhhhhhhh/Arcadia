@@ -253,3 +253,7 @@ fun apkHostAllowed(url: String, repo: String): Boolean {
     if (!u.startsWith("https://github.com/$repo/releases/download/", ignoreCase = true)) return false
     return !u.contains("..") && !u.contains('@')
 }
+
+
+/** ¿Hay que avisar «Arcadia se actualizó»? Solo si la actualización la pidió la propia app y la versión instalada ya es la esperada. */
+fun shouldAnnounceUpdate(expectedCode: Int, installedCode: Int): Boolean = expectedCode != 0 && installedCode >= expectedCode

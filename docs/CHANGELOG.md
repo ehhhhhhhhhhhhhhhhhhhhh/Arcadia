@@ -1,3 +1,56 @@
+# Arcadia 6.4.0
+
+**No se compiló ni se probó en un celular** (en este entorno no hay Android SDK ni acceso a YouTube); pasan las 469 pruebas JVM y las verificaciones estáticas. Las pruebas de dispositivo están listadas al final.
+
+## Motores (Ajustes → Audio en la nube y caché → Motor de búsqueda y audio)
+- **Only YouTube-DLP (predeterminado en instalaciones nuevas)**: yt-dlp busca y obtiene el audio; InnerTube no se usa para reproducir. Si un método falla, prueba los alternativos de yt-dlp (cliente alternativo, formato compatible) uno tras otro, nunca a la vez. Los álbumes y artistas se piden después (solo con perfiles de artista activos).
+- **InnerTube primero**: el método rápido de siempre; si no encuentra o no sirve, yt-dlp de respaldo. Un corte de internet no cambia de motor: espera y reintenta.
+- **Carrera simultánea**: los dos a la vez; gana el primero con una fuente validada y el otro se corta de verdad (proceso, turno y conexión). Avisa de que gasta más.
+- Las instalaciones existentes conservan «carrera» (no se pisan sus ajustes); se puede cambiar en Ajustes.
+- yt-dlp pasa a la biblioteca 0.18.1 (trae el runtime JavaScript QuickJS que YouTube exige; con 0.17.x la extracción tardaba 18–25 s o fallaba).
+
+## Cortes y precarga
+- Causa del corte a los ~25 s: la precarga solo guardaba la cabecera y, al agotarla, el reproductor necesitaba una URL que aún no existía (yt-dlp tarda); además las resoluciones canceladas contaban como fallos y apagaban yt-dlp hasta 1 h.
+- Precarga inteligente (predeterminada): 25 s como objetivo inicial, nunca como límite; el reproductor sigue pidiendo y guardando la canción entera (buffer de 4 a 8 min con datos normales) en la misma caché y con la misma clave.
+- Precargar canción completa: opcional; solo con espacio, batería y datos permitidos; nunca se marca completa sin verificar.
+- La canción actual manda: cambiar de canción cancela la precarga y las extracciones adelantadas; la precarga nunca lanza yt-dlp.
+- Recuperación: clasificación central de errores (13 tipos), URL nueva con la posición conservada, otro formato si es incompatible, caché limpiada solo si está corrompida, guarda contra mezclar formatos en la caché.
+- Diagnóstico: tiempos de búsqueda, extracción, validación, reproductor listo, primer sonido, bytes de red/caché, reintentos y recuperaciones (sin URLs ni tokens) en el informe de Ajustes.
+
+## Sin cambios
+`applicationId`/namespace, base de datos Room (sin migración nueva), firma y actualizador intactos.
+
+## Pruebas que faltan en un dispositivo
+100 canciones seguidas · 2 h con pantalla apagada · Wi-Fi ↔ datos · URL vencida en medio de una canción · cortar y recuperar la red · adelantar/retroceder · los tres motores con YouTube real · confirmar que yt-dlp 0.18.1 usa QuickJS (tiempos de extracción) · que los nombres de cliente alternativo (`visionos`, `tv_simply`) existan en el yt-dlp instalado.
+
+---
+
+# Arcadia 6.3.3
+
+**No se compiló ni se probó en un celular** (en este entorno no hay Android SDK ni acceso a YouTube); sí pasan las 431 pruebas JVM y las verificaciones estáticas.
+
+## Compilación (GitHub Actions)
+- `AppUpdater`: `pi.signatures.orEmpty()` (en API 28+ la propiedad puede ser nula). `StreamResolver`: `Callable` explícito en `ecs.submit`. Manifiesto: se quitó `extractNativeLibs` (ya lo cubre `useLegacyPackaging` en Gradle). `java.util.Properties` importado en `app/build.gradle.kts`.
+
+## Descargas, año y género
+- Si yt-dlp falla, plan B: descarga directa del audio por la misma vía del reproductor (m4a/webm, sin conversión a MP3). Carpeta SAF inválida: vuelve al almacenamiento interno con aviso. Motivo del fallo en un aviso.
+- Año, género y álbum se completan solos (`Enrich.autoFill`, 30 canciones por tanda, reintento a los 14 días, respeta el modo de datos).
+
+## Descargadas y sin conexión
+- Lista del sistema **Descargadas**. Cartel «Sin conexión» con acceso directo, paneles explicativos en Inicio y Buscar, y arranque en la lista de descargadas si no hay red.
+
+## Entrada y actualizaciones
+- Animación de entrada de 760 ms con las barras del logo; la app se compone por debajo desde el primer cuadro.
+- Actualizador: verificación e instalación fuera del hilo principal, diálogo «Instalando…», receptor `MY_PACKAGE_REPLACED` con notificación para reabrir la app.
+
+## Listas y cola
+- Barra lateral de desplazamiento rápido (`FastScrollBar`) en canciones, álbumes y artistas cuando no se muestra el índice A–Z. Ajuste nuevo en Biblioteca.
+- Cola: mientras se arrastra una fila la cola real ya no pisa la copia local (la fila volvía a su lugar pasado 1,6 s) y los intercambios se hacen de a un lugar.
+
+## Entrega
+- El ZIP trae el proyecto en la raíz (sin carpeta contenedora), con `.github/`.
+- Nuevo `docs/MEJORAS_FUTURAS.md`.
+
 # Arcadia 6.3.2
 
 Reproductor superpuesto, perfil de artista, fotos de artistas y descargas. **No se compiló ni se probó en un celular** (en este entorno no hay Android SDK); lo verificado son las 410 pruebas de la lógica pura y las comprobaciones estáticas.

@@ -57,8 +57,9 @@ class PlaybackRecoveryTest {
     @Test fun cacheIsOnlyPurgedForCorruptData() {
         assertFalse(step(FailKind.NETWORK, 2).purgeCache)
         assertFalse(step(FailKind.EXPIRED, 3).purgeCache)
-        assertFalse(step(FailKind.BAD_DATA, 1).purgeCache)
+        assertTrue(step(FailKind.BAD_DATA, 1).purgeCache)      // 6.4: caché mezclada o dañada se limpia ya en el primer intento
         assertTrue(step(FailKind.BAD_DATA, 2).purgeCache)
+        assertFalse(step(FailKind.INCOMPATIBLE, 1).purgeCache)
     }
 
     @Test fun maxAttemptsIsClamped() {
@@ -76,7 +77,7 @@ class PlaybackRecoveryTest {
     @Test fun stallKeepsWaitingWhileThereIsProgressOrResolving() {
         assertEquals(StallVerdict.KEEP_WAITING, stallVerdict(3_000, 40_000, resolving = false, online = true, started = false))
         assertEquals(StallVerdict.KEEP_WAITING, stallVerdict(20_000, 25_000, resolving = true, online = true, started = false))
-        assertEquals(StallVerdict.RETRY, stallVerdict(31_000, 31_000, resolving = true, online = true, started = false))
+        assertEquals(StallVerdict.RETRY, stallVerdict(RESOLVE_LIMIT_MS + 1_000, RESOLVE_LIMIT_MS + 1_000, resolving = true, online = true, started = false))
     }
 
     @Test fun stallLimitsDependOnStartVersusMidSong() {

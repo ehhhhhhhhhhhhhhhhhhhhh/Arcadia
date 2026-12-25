@@ -35,6 +35,11 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.bibliotecayt.App
 import com.bibliotecayt.data.NetPolicy
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.CloudOff
+import com.bibliotecayt.data.UiState
+import com.bibliotecayt.data.SYS_DOWNLOADED
+import com.bibliotecayt.data.Nav
 import com.bibliotecayt.data.PHOTO_FOCUS_Y
 import com.bibliotecayt.data.PhotoFit
 import com.bibliotecayt.data.artistInitial
@@ -200,3 +205,27 @@ class Selection {
 
 fun fmtDate(ms: Long): String =
     if (ms <= 0L) "—" else java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale("es", "AR")).format(java.util.Date(ms))
+
+
+/** Abre la lista «Descargadas» (pestaña Listas). */
+fun openDownloaded() {
+    UiState.playlistId = SYS_DOWNLOADED
+    Nav.request = "lists"
+}
+
+/** Pantalla para lo que necesita internet cuando no hay conexión: explica y lleva a lo que sí funciona. */
+@Composable
+fun OfflinePanel(title: String, text: String) {
+    Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(Icons.Default.CloudOff, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(16.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(6.dp))
+        Text(text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(20.dp))
+        FilledTonalButton(onClick = { openDownloaded() }) {
+            Icon(Icons.Default.DownloadDone, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Ver mis descargadas")
+        }
+        TextButton(onClick = { com.bibliotecayt.data.Connectivity.refresh() }) { Text("Reintentar") }
+    }
+}

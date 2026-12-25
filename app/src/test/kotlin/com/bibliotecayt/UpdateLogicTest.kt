@@ -171,4 +171,11 @@ class UpdateLogicTest {
         assertEquals(parseIsoUtcMs("2027-01-10T00:00:00Z"), m.mandatoryAfterMs)
         assertTrue(apkHostAllowed(m.apkUrl, "o/r"))
     }
+
+    @Test fun announcesOnlyOurOwnUpdates() {
+        assertTrue(shouldAnnounceUpdate(12, 12))
+        assertTrue(shouldAnnounceUpdate(12, 13))
+        assertFalse(shouldAnnounceUpdate(0, 12))      // actualizada desde otro lado (Play, adb…): no se avisa
+        assertFalse(shouldAnnounceUpdate(12, 11))
+    }
 }

@@ -42,6 +42,11 @@ class App : Application(), ImageLoaderFactory {
                 engine.completeExceptionally(e)
                 return@launch
             }
+            // Año, género y álbum que falten: se completan solos, de a poco y sin molestar (ver Enrich.autoFill)
+            launch {
+                delay(45_000)
+                runCatching { com.bibliotecayt.data.Enrich.autoFill() }
+            }
             if (settings.autoUpdate) {
                 val last = settings.lastUpdateMs.toLongOrNull() ?: 0L
                 if (System.currentTimeMillis() - last > 24L * 3600_000L) {
@@ -90,8 +95,12 @@ class App : Application(), ImageLoaderFactory {
         runCatching {
             val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
             var last: android.net.Network? = null
+            com.bibliotecayt.data.Connectivity.refresh()
             cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: android.net.Network) { com.bibliotecayt.data.Connectivity.refresh() }
+                override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) { com.bibliotecayt.data.Connectivity.refresh() }
                 override fun onAvailable(network: android.net.Network) {
+                    com.bibliotecayt.data.Connectivity.refresh()
                     val prev = last; last = network
                     if (prev != null && prev != network) com.bibliotecayt.player.StreamResolver.onNetworkChanged()
                 }

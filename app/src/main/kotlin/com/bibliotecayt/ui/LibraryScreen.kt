@@ -268,7 +268,7 @@ fun SongsTab() {
                             SongRow(song, onClick = { playList(list, i) }, sel = sel)
                         }
                     }
-                    if (azOn) AzIndex(azTexts, remember { azScroller(UiState.songs) })
+                    if (azOn) AzIndex(azTexts, remember { azScroller(UiState.songs) }) else FastScrollBar(list.size, remember { fastScroller(UiState.songs) })
                 }
             }
         }
@@ -396,7 +396,7 @@ private fun AlbumsGrid() {
                         contentPadding = PaddingValues(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 10.dp + if (azOn) azEndPadding() else 0.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) { gridItems(list, key = { it.key }) { a -> AlbumCard(a) } }
-                    if (azOn) AzIndex(azTexts, remember { azScroller(UiState.albums) })
+                    if (azOn) AzIndex(azTexts, remember { azScroller(UiState.albums) }) else FastScrollBar(list.size, remember { fastScroller(UiState.albums) })
                 }
             }
         }
@@ -618,7 +618,7 @@ private fun ArtistsList() {
                         if (mode == "both" && view.others.isNotEmpty()) item(key = "h_others") { SectionTitle("En tu biblioteca") }
                         items(view.others, key = { "o_" + it.key }) { e -> ArtistRow(e) }
                     }
-                    if (azOn) AzIndex(azTexts, remember { azScroller(UiState.artists) })
+                    if (azOn) AzIndex(azTexts, remember { azScroller(UiState.artists) }) else FastScrollBar(view.followed.size + view.others.size, remember { fastScroller(UiState.artists) })
                 }
             }
         }
@@ -715,6 +715,7 @@ private fun libOf(s: PlaylistSong, byVid: Map<String, LibSong>): LibSong =
 
 private fun sysIcon(id: Long) = when (id) {
     SYS_ALL -> Icons.Default.LibraryMusic
+    SYS_DOWNLOADED -> Icons.Default.DownloadDone
     FAV_ID -> Icons.Default.Favorite
     SYS_RECENT_ADDED -> Icons.Default.NewReleases
     SYS_RECENT_PLAYED -> Icons.Default.History
@@ -727,6 +728,7 @@ private fun virtualSongs(id: Long, lib: List<LibSong>, played: Map<String, Playe
     val st = App.settings
     return when (id) {
         SYS_ALL -> sortSongs(lib, SortSpec(SortKey.of(st.sortKey), st.sortAsc, st.sortSymbols), played) to emptyMap()
+        SYS_DOWNLOADED -> sortSongs(downloadedOnly(lib), SortSpec(SortKey.of(st.sortKey), st.sortAsc, st.sortSymbols), played) to emptyMap()
         SYS_RECENT_ADDED -> recentlyAdded(lib, if (st.recentLimit > 0) st.recentLimit else Int.MAX_VALUE) to emptyMap()
         SYS_RECENT_PLAYED -> recentlyPlayed(lib, played.values) to emptyMap()
         SYS_MOST_PLAYED -> {
@@ -1028,6 +1030,7 @@ private fun VirtualListDetail(id: Long, onBack: () -> Unit) {
                     SYS_MOST_PLAYED -> "Todavía no hay reproducciones en este período."
                     SYS_RECENT_PLAYED -> "Todavía no escuchaste nada con la app."
                     SYS_UNPLAYED -> "Escuchaste todo lo que descargaste."
+                    SYS_DOWNLOADED -> "Todavía no descargaste canciones. Las que descargues aparecen acá y suenan sin conexión."
                     else -> "Esta lista está vacía."
                 }, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

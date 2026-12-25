@@ -71,5 +71,7 @@ object CrashLog {
         append(errors(ctx).ifBlank { "(ninguno)" })
         append("\n\nResolución de audio:\n")
         append(ResolveStats.report())
+        append("\n\nReproducción y precarga (esta sesión):\n")
+        append(playMetrics.report())
     }
 }
