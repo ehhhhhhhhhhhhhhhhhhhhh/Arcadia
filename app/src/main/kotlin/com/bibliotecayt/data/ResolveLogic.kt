@@ -248,12 +248,13 @@ fun ytdlpOptions(quality: String, cacheDir: String): List<Pair<String, String?>>
  */
 const val YT_ALT_CLIENTS = "youtube:player_client=android_vr,web_embedded,tv"      // sin PO Token según la guía de yt-dlp (tv_simply lo exige)
 
-fun ytdlpOptionsFor(s: Strategy, quality: String, cacheDir: String): List<Pair<String, String?>> {
+/** [client] = cliente elegido por la medición; solo lo usa el peldaño normal (los de respaldo siguen con su propia configuración). */
+fun ytdlpOptionsFor(s: Strategy, quality: String, cacheDir: String, client: String? = null): List<Pair<String, String?>> {
     val base = ytdlpOptions(quality, cacheDir)
     return when (s) {
         Strategy.YTDLP_ALT -> base + ("--extractor-args" to YT_ALT_CLIENTS)
         Strategy.YTDLP_COMPAT -> base.filter { it.first != "-f" } + ("-f" to "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best[acodec!=none]")
-        else -> base
+        else -> if (validClient(client)) base + ("--extractor-args" to clientArg(client!!)) else base
     }
 }
 

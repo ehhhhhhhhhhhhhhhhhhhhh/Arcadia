@@ -181,13 +181,6 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
                         Text(name, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconButton(onClick = {
-                        Haptics.fire("like")
-                        FavArtists.toggle(name, p?.browseId ?: knownId, p?.thumb?.takeIf { it.isNotBlank() } ?: photo)
-                    }) {
-                        Icon(if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (isFav) "Quitar de artistas favoritos" else "Marcar artista como favorito",
-                            tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                     // «Seguir» discreto, a la derecha del nombre
                     if (following) TextButton(onClick = { toggleFollow() }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)) {
                         Icon(Icons.Default.Check, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Siguiendo", style = MaterialTheme.typography.labelLarge)

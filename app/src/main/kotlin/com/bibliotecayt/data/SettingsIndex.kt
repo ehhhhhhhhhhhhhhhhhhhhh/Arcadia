@@ -270,6 +270,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("power", "Consumo real", "Borrar el registro de consumo", "", "reiniciar contador limpiar estadisticas datos"))
 
     // ---- Descargas
+    add(e("dl", "Al descargar", "Descarga rápida", "Audio original directo, sin convertir", "descarga rapida directa lenta tarda yt-dlp ffmpeg conversion cache velocidad etiquetas"))
     add(e("dl", "Al descargar", "Mostrar opciones al pegar o compartir un link", "Apagado: descarga directo", "pegar compartir enlace url preguntar opciones"))
     add(e("dl", "Al descargar", "Tipo predeterminado", "Música o video", "audio video formato"))
     add(e("dl", "Al descargar", "Saltear canciones que ya tengo", "", "duplicadas repetidas evitar"))
@@ -316,7 +317,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("maint", "Espacio", "Volver a los datos previos a la última actualización", "Solo si algo se rompió al actualizar", "restaurar recuperar base datos actualizacion rota copia previa deshacer"))
     add(e("maint", "Diagnóstico de reproducción", "Batería sin restricciones", "Si la música se corta sola con la pantalla apagada", "bateria restricciones optimizacion segundo plano se corta para sola desaparece notificacion ahorro energia"))
     add(e("maint", "Diagnóstico de reproducción", "Ver diagnóstico", "Por qué se cerró la app, errores y velocidad de resolución", "diagnostico errores crash cierre motivo log tarda cargar canciones lentas resolucion compartir"))
-    add(e("maint", "Diagnóstico de reproducción", "Medir yt-dlp", "Dónde se va el tiempo al obtener una canción", "yt-dlp medir lento tarda extraccion javascript quickjs arranque diagnostico velocidad"))
+    add(e("maint", "Diagnóstico de reproducción", "Medir y optimizar yt-dlp", "Elige el método más rápido para obtener el audio", "yt-dlp medir optimizar lento tarda extraccion javascript quickjs arranque diagnostico velocidad cliente"))
     add(e("maint", "Importar", "Importar listas de Spotify", "Desde un archivo exportado o un enlace público; revisás lo dudoso", "spotify importar lista playlist csv json exportify enlace link traer migrar canciones youtube music coincidencias"))
     add(e("maint", "Espacio", "Revisar canciones repetidas", "Busca copias y te deja elegir cuáles quitar", "duplicadas repetidas copias limpiar espacio liberar mismo tema dos veces"))
     add(e("maint", "Espacio", "Borrar archivos temporales", "Restos de descargas interrumpidas", "limpiar liberar espacio temporales incompletas"))

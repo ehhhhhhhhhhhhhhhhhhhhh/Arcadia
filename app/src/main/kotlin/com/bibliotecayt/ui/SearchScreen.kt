@@ -49,9 +49,12 @@ object SearchState {
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 
+    private var runId = 0
+
     fun run(q: String) {
         val t = q.trim()
         if (t.isEmpty()) return
+        val me = ++runId
         query = t; loading = true; error = null
         albums = emptyList(); artists = emptyList()
         App.scope.launch(Dispatchers.IO) {
@@ -59,21 +62,31 @@ object SearchState {
                 val d = App.db.dao()
                 val now = System.currentTimeMillis()
                 d.insertTerm(SearchTerm(t, 0, now)); d.bumpTerm(t, now)
-                val b = Online.searchAll(t)
+                var warmed = false
+                val st = App.settings
+                fun warmTop(r: List<Remote>) {
+                    if (warmed || r.isEmpty()) return
+                    warmed = true
+                    // Deja listo el audio de los primeros resultados (por defecto solo el primero): al tocar, suena casi al instante.
+                    // Solo si el modo de consumo permite precargar: cada resolución son ~15 KB de red (se cuenta en el medidor).
+                    val n = searchWarmCount(st.searchWarm, st.prefetch, NetPolicy.allowed(NetFeature.PREFETCH), Net.isMetered(), st.prefetchWifiOnly)
+                    r.take(n).forEach { x -> StreamResolver.warm(x.id) }
+                }
+                // las canciones se ven apenas llegan; álbumes y artistas se suman después
+                val b = Online.searchAll(t) { part ->
+                    if (me == runId) { results = part.songs; loading = false; warmTop(part.songs) }
+                }
+                if (me != runId) return@launch                      // ya hay una búsqueda más nueva: esta no pisa nada
                 val r = b.songs
                 results = r; albums = b.albums; artists = b.artists
                 if (r.isEmpty() && b.albums.isEmpty() && b.artists.isEmpty()) error = "Sin resultados"
-                // Deja listo el audio de los primeros resultados (por defecto solo el primero): al tocar, suena casi al instante.
-                // Solo si el modo de consumo permite precargar: cada resolución son ~15 KB de red (se cuenta en el medidor).
-                val st = App.settings
-                val n = searchWarmCount(st.searchWarm, st.prefetch, NetPolicy.allowed(NetFeature.PREFETCH), Net.isMetered(), st.prefetchWifiOnly)
-                r.take(n).forEach { x -> StreamResolver.warm(x.id) }
+                warmTop(r)
             } catch (e: NetBlocked) {
-                error = e.message
+                if (me == runId) error = e.message
             } catch (e: Throwable) {
-                error = "No se pudo buscar: " + (e.message ?: "error").take(120)
+                if (me == runId) error = "No se pudo buscar: " + (e.message ?: "error").take(120)
             } finally {
-                loading = false
+                if (me == runId) loading = false
             }
         }
     }

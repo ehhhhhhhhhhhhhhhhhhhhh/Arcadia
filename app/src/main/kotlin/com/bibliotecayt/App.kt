@@ -38,6 +38,7 @@ class App : Application(), ImageLoaderFactory {
                 YoutubeDL.getInstance().init(this@App)
                 FFmpeg.getInstance().init(this@App)
                 engine.complete(Unit)
+                com.bibliotecayt.player.StreamResolver.prewarmEngine()
             } catch (e: Throwable) {
                 engine.completeExceptionally(e)
                 return@launch

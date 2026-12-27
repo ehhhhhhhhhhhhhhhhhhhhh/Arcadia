@@ -43,24 +43,29 @@ data class YtStep(val label: String, val ms: Long, val ok: Boolean, val note: St
 
 /**
  * Interpreta las mediciones y dice DÓNDE se va el tiempo.
- * [start] = arrancar yt-dlp sin hacer nada (`--version`), [full] = extracción normal, [noJs] = extracción con un cliente que no necesita JavaScript.
+ * [start] = arrancar yt-dlp sin hacer nada (`--version`), [full] = extracción normal, [probes] = una extracción por cliente de YouTube.
+ * Una ejecución completa que ya terminó (aunque haya fallado al elegir formato) sirve de medida del arranque «en caliente».
  */
-fun diagnoseYtdlp(start: YtStep, full: YtStep, noJs: YtStep?, jsRuntime: Boolean?): List<String> {
+fun diagnoseYtdlp(start: YtStep, full: YtStep, probes: List<ClientProbe>, picked: String?, jsRuntime: Boolean?): List<String> {
     val out = ArrayList<String>()
-    if (start.ms > 6_000) out += "Arrancar yt-dlp tarda ${start.ms / 1000} s solo en iniciar Python y cargar el programa: el teléfono es lento para esto (CPU/almacenamiento o poca memoria libre)."
+    val warm = probes.filter { it.ms > 0 }.minOfOrNull { it.ms }
+    if (warm != null && start.ms > 6_000 && warm < start.ms / 2)
+        out += "El primer arranque tardó ${start.ms / 1000} s pero las ejecuciones siguientes tardaron ${warm / 1000} s: es la carga en frío (Android sacó los archivos de yt-dlp de la memoria), no el programa en sí."
+    else if (start.ms > 6_000) out += "Arrancar yt-dlp tarda ${start.ms / 1000} s solo en iniciar Python y cargar el programa: el teléfono es lento para esto (CPU, almacenamiento o poca memoria libre)."
     else out += "Arrancar yt-dlp tarda ${start.ms} ms: el inicio no es el problema."
     if (!full.ok) out += "La extracción normal falló (${full.note.take(80)})."
     else {
-        val extra = full.ms - start.ms
-        out += "Extraer una canción tarda ${full.ms / 1000} s en total (≈${extra.coerceAtLeast(0) / 1000} s sin contar el arranque)."
+        out += "Extraer una canción con el método normal tarda ${full.ms / 1000} s."
+        if (warm != null && full.ms - warm > 8_000)
+            out += "De esos, unos ${(full.ms - warm) / 1000} s son del método normal de YouTube (desafío de JavaScript y varios clientes web): es lo que más pesa."
     }
-    if (noJs != null && noJs.ok && full.ok) {
-        val saved = full.ms - noJs.ms
-        out += if (saved > 8_000) "Con un cliente que no usa JavaScript tarda ${noJs.ms / 1000} s (ahorra ${saved / 1000} s): el desafío de JavaScript es lo que más pesa."
-               else "Con un cliente que no usa JavaScript tarda ${noJs.ms / 1000} s: el JavaScript no explica la demora."
-    } else if (noJs != null && !noJs.ok) out += "El cliente sin JavaScript falló (${noJs.note.take(60)}): no sirve como atajo en este momento."
+    for (p in probes) out += "Cliente ${p.client}: ${if (p.ok) "sirve, ${p.ms / 1000.0} s" else "no sirvió (${p.note.take(50)})"}".replace(".0 s", " s")
+    out += if (picked != null) {
+        val ms = probes.firstOrNull { it.client == picked }?.ms ?: 0L
+        "Cliente elegido: $picked (${ms / 1000} s). Se usa desde ahora; si falla 3 veces seguidas se vuelve al método normal."
+    } else "Ningún cliente fue claramente más rápido que el normal (o no se pudo validar su audio): se mantiene el método normal."
     when (jsRuntime) {
-        false -> out += "yt-dlp NO encontró ningún motor de JavaScript: YouTube exige resolver un desafío y sin motor la extracción se arrastra o falla."
+        false -> out += "yt-dlp NO encontró ningún motor de JavaScript: sin motor, YouTube exige un desafío que no se puede resolver."
         true -> out += "yt-dlp detectó un motor de JavaScript."
         null -> out += "No se pudo leer qué motor de JavaScript detectó yt-dlp."
     }

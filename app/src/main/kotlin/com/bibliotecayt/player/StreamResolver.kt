@@ -22,6 +22,7 @@ import com.bibliotecayt.data.ResolveStats
 import com.bibliotecayt.data.Strategy
 import com.bibliotecayt.data.StrategyHealth
 import com.bibliotecayt.data.UrlCacheStore
+import com.bibliotecayt.data.OverrideGuard
 import com.bibliotecayt.data.parseBatchOutput
 import com.bibliotecayt.data.pickJsRuntimeArg
 import com.bibliotecayt.data.shouldAwaitWarm
@@ -151,9 +152,9 @@ object StreamResolver : ResolvingDataSource.Resolver {
      * Nunca corre junto a otra ejecución (cada una es un Python de >100 MB) y le cede el lugar a la canción que el usuario pidió:
      * si esa necesita yt-dlp, esta se corta y quien la llamó puede reintentar.
      */
-    fun <T> withYtSlot(pid: String, waitMs: Long = 60_000L, block: () -> T): T {
+    fun <T> withYtSlot(pid: String, waitMs: Long = 60_000L, preemptWarm: Boolean = true, block: () -> T): T {
         val until = SystemClock.elapsedRealtime() + waitMs
-        runningPid?.takeIf { it.startsWith("warm-") }?.let { kill(it); playMetrics.jobCancelled() }   // lo que pidió la persona pasa antes que la precarga
+        if (preemptWarm) runningPid?.takeIf { it.startsWith("warm-") }?.let { kill(it); playMetrics.jobCancelled() }   // lo que pidió la persona pasa antes que la precarga
         while (true) {
             if (fgActive.get() == 0 && ytSlot.tryAcquire()) { if (fgActive.get() == 0) break; ytSlot.release() }
             if (SystemClock.elapsedRealtime() > until) throw IOException("yt-dlp está ocupado con otra tarea")
@@ -490,16 +491,62 @@ object StreamResolver : ResolvingDataSource.Resolver {
         }.getOrNull()
     }
 
+    /** ¿La URL de audio responde de verdad? Pide 2 bytes con el mismo agente de usuario con el que reproduce el reproductor. */
+    fun probeUrl(url: String): Boolean = try {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 6000; c.readTimeout = 6000; c.instanceFollowRedirects = true
+            c.setRequestProperty("Range", "bytes=0-1"); c.setRequestProperty("User-Agent", InnerTube.UA_VR)
+            c.responseCode in 200..299
+        } finally { c.disconnect() }
+    } catch (e: Exception) { false }
+
+    @Volatile private var prewarmed = false
+
+    /**
+     * Medido: el primer arranque de yt-dlp tardó 10–16 s y los siguientes ~3 s, porque Android saca de la memoria los archivos de Python
+     * y yt-dlp. Se los vuelve a leer una vez al abrir la app (arrancar `--version`, sin red) para que la primera canción no pague eso.
+     * Cede el lugar a cualquier canción que se pida y no corre si el sistema ya anda con poca memoria.
+     */
+    fun prewarmEngine() {
+        if (prewarmed) return
+        prewarmed = true
+        val am = App.instance.getSystemService(android.app.ActivityManager::class.java) ?: return
+        val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        if (mi.lowMemory || mode() == EngineMode.INNERTUBE) return
+        Thread({
+            try {
+                Thread.sleep(3_000)                                   // que la pantalla termine de armarse primero
+                val pid = "warm-boot-${System.nanoTime()}"
+                withYtSlot(pid, waitMs = 20_000L, preemptWarm = false) {
+                    runBlocking { App.engine.await() }
+                    val killer = watch.schedule(Runnable { kill(pid) }, 40, TimeUnit.SECONDS)
+                    try { YoutubeDL.getInstance().execute(diagRequest(null, Strategy.YTDLP, listOf("--version" to null)), pid, null) } finally { killer.cancel(false) }
+                }
+            } catch (e: Throwable) { /* es solo un calentamiento: si algo falla no pasa nada */ }
+        }, "ytdlp-prewarm").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
     /** Pedido de yt-dlp con las opciones de la app (para el diagnóstico). [url] nulo = solo arrancar el programa. */
-    fun diagRequest(url: String?, strategy: Strategy, extra: List<Pair<String, String?>> = emptyList()): YoutubeDLRequest {
+    fun diagRequest(url: String?, strategy: Strategy, extra: List<Pair<String, String?>> = emptyList(), client: String? = null): YoutubeDLRequest {
         val req = if (url == null) YoutubeDLRequest(emptyList<String>()) else YoutubeDLRequest(url)
-        if (url != null) applyYtOptions(req, NetPolicy.streamQuality(), strategy)
+        if (url != null) applyYtOptions(req, NetPolicy.streamQuality(), strategy, client)
         for ((k, v) in extra) if (v == null) req.addOption(k) else req.addOption(k, v)
         return req
     }
 
-    private fun applyYtOptions(req: YoutubeDLRequest, quality: String, s: Strategy = Strategy.YTDLP) {
-        for ((k, v) in ytdlpOptionsFor(s, quality, ytCacheDir())) if (v == null) req.addOption(k) else req.addOption(k, v)
+    /** Cliente de YouTube elegido por «Medir y optimizar yt-dlp» (null = el método normal). */
+    private fun currentClient(): String? = App.settings.ytClient.takeIf { it.isNotBlank() }
+
+    private val overrideGuard = OverrideGuard()
+
+    /** Si el cliente elegido falla varias veces seguidas se lo abandona y se vuelve al método normal (y se podrá volver a medir). */
+    private fun overrideFailed() {
+        if (overrideGuard.failed()) { App.settings.ytClient = ""; App.settings.ytClientDay = 0; overrideGuard.reset() }
+    }
+
+    private fun applyYtOptions(req: YoutubeDLRequest, quality: String, s: Strategy = Strategy.YTDLP, client: String? = currentClient()) {
+        for ((k, v) in ytdlpOptionsFor(s, quality, ytCacheDir(), client)) if (v == null) req.addOption(k) else req.addOption(k, v)
         jsRuntimeArg?.let { req.addOption("--js-runtimes", it) }
     }
 
@@ -508,6 +555,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
      * Corta cualquier otra ejecución en curso (un lote de segundo plano, o una canción que el usuario ya abandonó) y espera su turno.
      */
     private fun viaYtDlp(id: String, quality: String, pid: String, strategy: Strategy): Pair<String, Long> {
+        val usingOverride = strategy == Strategy.YTDLP && currentClient() != null
         try {
             runBlocking { App.engine.await() }
             fgActive.incrementAndGet()
@@ -533,6 +581,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
                     finally { killer.cancel(false) }
                 val url = out.lines().map { it.trim() }.firstOrNull { it.startsWith("https://") }
                     ?: throw IOException("No se obtuvo la URL de audio")
+                if (usingOverride) overrideGuard.ok()
                 return url to urlExpiryMs(url, System.currentTimeMillis())
             } finally {
                 if (runningPid == pid) runningPid = null
@@ -542,10 +591,12 @@ object StreamResolver : ResolvingDataSource.Resolver {
         } catch (e: ResolveCancelled) {
             throw e
         } catch (e: IOException) {
+            if (usingOverride) overrideFailed()
             throw e
         } catch (e: InterruptedException) {
             throw ResolveCancelled("Resolución cancelada")
         } catch (e: Exception) {
+            if (usingOverride) overrideFailed()
             throw IOException(e.message ?: "Error al resolver el audio", e)
         }
     }

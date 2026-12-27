@@ -448,6 +448,7 @@ private fun DownloadPage() {
     SToggle("Mostrar opciones al pegar o compartir un link", "Apagado: descarga directo con la calidad elegida abajo", s.askEachTime) { s.askEachTime = it }
     SChoice("Tipo predeterminado", listOf("Música" to "audio", "Video" to "video"), s.defaultMode) { s.defaultMode = it }
     SToggle("Saltear canciones que ya tengo", null, s.skipDuplicates) { s.skipDuplicates = it }
+    SToggle("Descarga rápida", "Baja el audio original directo (usa lo que ya está en la caché) sin pasar por yt-dlp ni convertir: mucho más rápido. No incrusta etiquetas dentro del archivo (título, artista y portada quedan guardados en Arcadia). Con MP3 u Opus se usa el método completo", s.dlFast) { s.dlFast = it }
     SToggle("Revisar el archivo al terminar la descarga", "Comprueba que se pueda reproducir y que tenga la duración esperada", s.dlValidate) { s.dlValidate = it }
     SectionTitle("Calidad y espacio")
     SChoice("Música", listOf("Original · M4A (~4 MB por tema)" to "original", "Ahorro · MP3 96k (~3 MB)" to "saver", "Mínimo · MP3 64k (~2 MB)" to "min"), s.audioQuality) { s.audioQuality = it }
@@ -645,7 +646,7 @@ private fun MaintPage() {
     var measuring by remember { mutableStateOf(false) }
     var measureStep by remember { mutableStateOf("") }
     var measureResult by remember { mutableStateOf<String?>(null) }
-    SRow("Medir yt-dlp", if (measuring) measureStep else "Mide en este teléfono dónde se va el tiempo al obtener una canción (arranque, extracción, JavaScript). Tarda hasta un par de minutos y no descarga audio", Icons.Default.Info, onClick = {
+    SRow("Medir y optimizar yt-dlp", if (measuring) measureStep else "Mide en este teléfono dónde se va el tiempo al obtener una canción y deja elegido el método más rápido que funcione. Tarda unos minutos y no descarga audio", Icons.Default.Info, onClick = {
         if (!measuring) {
             measuring = true; measureStep = "Preparando…"
             scope.launch {
@@ -658,7 +659,7 @@ private fun MaintPage() {
         val clip2 = androidx.compose.ui.platform.LocalClipboardManager.current
         AlertDialog(
             onDismissRequest = { measureResult = null },
-            title = { Text("Medición de yt-dlp") },
+            title = { Text("Medición y optimización de yt-dlp") },
             text = { Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) { Text(res, fontSize = 12.sp) } },
             confirmButton = { TextButton(onClick = { measureResult = null }) { Text("Cerrar") } },
             dismissButton = { TextButton(onClick = { clip2.setText(androidx.compose.ui.text.AnnotatedString(res)); toast("Copiado") }) { Text("Copiar") } }

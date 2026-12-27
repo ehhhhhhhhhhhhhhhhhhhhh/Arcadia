@@ -205,6 +205,8 @@ class AppSettings(ctx: Context) {
     var tabNames by Pref(sp, "tabnames", "")                // "clave=Nombre;clave=Nombre"
     var animScale by Pref(sp, "animscale", 70)              // 0 = sin animaciones; 50 muy rápidas; 70 rápidas; 100 normales; 140 lentas
     var splashAnim by Pref(sp, "splashanim", true)          // animación de entrada del logo al abrir la app
+    var ytClient by Pref(sp, "ytclient", "")                // cliente de YouTube elegido por «Medir y optimizar yt-dlp» ("" = el normal)
+    var ytClientDay by Pref(sp, "ytclientday", 0)           // día (desde 1970) en que se eligió
 
     // ---- Reproductor ----
     var playerBgMode by Pref(sp, "pbgmode", if (sp.getString("pbg", "cover") == "theme") "off" else "smooth")
@@ -246,6 +248,7 @@ class AppSettings(ctx: Context) {
 
     // ---- Descargas ----
     var dlValidate by Pref(sp, "dlvalidate", true)          // revisar el archivo al terminar
+    var dlFast by Pref(sp, "dlfast", true)                  // descarga rápida: audio original directo, sin yt-dlp ni conversión
     var dlBackoff by Pref(sp, "dlbackoff", true)            // esperas progresivas entre reintentos
 
     // ---- Copias y almacenamiento ----

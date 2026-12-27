@@ -68,4 +68,13 @@ class DownloadLogicTest {
         assertEquals("motivo desconocido", downloadErrorSummary("  \n "))
         assertTrue(downloadErrorSummary("ERROR: " + "a".repeat(300)).length <= 90)
     }
+
+    @Test fun fastDownloadOnlyForOriginalAudio() {
+        assertTrue(useFastDownload(true, false, "m4a", true))
+        assertFalse(useFastDownload(false, false, "m4a", true))      // el usuario la apagó
+        assertFalse(useFastDownload(true, true, "m4a", true))        // video: hay que unir pistas
+        assertFalse(useFastDownload(true, false, "mp3", true))       // convertir necesita ffmpeg
+        assertFalse(useFastDownload(true, false, "opus", true))
+        assertFalse(useFastDownload(true, false, "m4a", false))      // sin id de video válido no hay fuente directa
+    }
 }

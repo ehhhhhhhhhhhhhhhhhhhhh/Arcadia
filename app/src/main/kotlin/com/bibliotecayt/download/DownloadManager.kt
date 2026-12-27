@@ -20,6 +20,7 @@ import com.bibliotecayt.data.isRetryable
 import com.bibliotecayt.data.validateDownload
 import com.bibliotecayt.data.downloadErrorSummary
 import com.bibliotecayt.player.MediaCache
+import com.bibliotecayt.player.StreamResolver
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
@@ -132,6 +133,26 @@ object DownloadManager {
         _jobs.update { it + job }
         startService()
         pump()
+        warmQueued()
+    }
+
+    private val warmBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** ¿Esta descarga usa la vía rápida (audio original directo)? */
+    private fun isFast(j: DlJob) = com.bibliotecayt.data.useFastDownload(App.settings.dlFast, j.isVideo, j.audioFormat, Security.isVideoId(j.videoId))
+
+    /**
+     * Mientras se baja una canción, se van resolviendo las URLs de las siguientes de la cola (de a una, sin molestar a la reproducción):
+     * cuando les toca, la URL ya está lista y la descarga empieza al instante. Las que ya están completas en la caché de
+     * reproducción no necesitan URL.
+     */
+    private fun warmQueued() {
+        val ids = _jobs.value.filter { (it.status == Status.QUEUED || it.status == Status.RUNNING) && isFast(it) }
+            .map { it.videoId }.distinct().filterNot { MediaCache.isFullyCached(it) }.take(4)
+        if (ids.isEmpty() || !warmBusy.compareAndSet(false, true)) return
+        App.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try { StreamResolver.warmAhead(ids) } catch (e: Throwable) { /* es solo una preparación */ } finally { warmBusy.set(false) }
+        }
     }
 
     private fun startService() {
@@ -241,10 +262,13 @@ object DownloadManager {
             // Entre intentos no se borra la carpeta temporal: yt-dlp retoma lo ya bajado. Se puede cancelar también durante la espera.
             var attempt = 0
             var done: File? = null
+            val fast = isFast(j)
+            var fastBroken = false
             while (done == null) {
                 attempt++
                 try {
-                    val cand: File = try {
+                    // Método completo (yt-dlp + ffmpeg): convierte, incrusta etiquetas. Es lento en teléfonos modestos.
+                    fun ytdlpFile(): File {
                         try {
                             exec(infoFile)
                         } catch (e: Throwable) {
@@ -252,10 +276,25 @@ object DownloadManager {
                             tmp.listFiles()?.forEach { if (it != infoFile) it.deleteRecursively() }
                             exec(null)
                         }
-                        tmp.listFiles()
+                        return tmp.listFiles()
                             ?.filter { it.isFile && it.name.startsWith("out.") && it.extension.lowercase() in exts }
                             ?.maxByOrNull { it.length() }
                             ?: error("No se generó el archivo")
+                    }
+                    val cand: File = if (fast && !fastBroken) {
+                        // Vía rápida: el audio original por la misma fuente que el reproductor (y la caché de reproducción si ya estaba).
+                        // Si falla se pasa al método completo sin perder el trabajo ya hecho por el usuario.
+                        try {
+                            directAudio(j, tmp) { canceled() }
+                        } catch (e: Throwable) {
+                            if (canceled() || e is NetBlocked) throw e
+                            fastBroken = true
+                            patch(j.id) { it.copy(note = "Probando el método completo…", progress = 0f) }
+                            tmp.listFiles()?.forEach { if (it != infoFile) it.deleteRecursively() }
+                            try { ytdlpFile() } finally { patch(j.id) { it.copy(note = null) } }
+                        }
+                    } else try {
+                        ytdlpFile()
                     } catch (e: Throwable) {
                         // Plan B (solo audio): si yt-dlp no pudo, se baja el MISMO audio que suena en el reproductor,
                         // por la misma vía que ya funciona (resolver + HTTP), sin yt-dlp ni ffmpeg.
@@ -336,17 +375,20 @@ object DownloadManager {
         } finally {
             tmp.deleteRecursively()
             pump()
+            warmQueued()
         }
     }
 
     /**
-     * Plan B de descarga: copia el audio completo desde la misma fuente que usa el reproductor.
+     * Descarga directa (vía rápida y Plan B): copia el audio completo desde la misma fuente que usa el reproductor.
      * El archivo queda en el formato original de YouTube (m4a o webm/opus); no se convierte a MP3.
      */
     @OptIn(UnstableApi::class)
     private fun directAudio(j: DlJob, tmp: File, canceled: () -> Boolean): File {
         val raw = File(tmp, "direct.part")
-        val ds = MediaCache.directFactory("downloads").createDataSource()
+        // Lee de la caché de reproducción lo que ya esté (una canción completa se «descarga» al instante, sin red) y baja de la red
+        // solo lo que falte; sin escribir en esa caché (el archivo descargado ya queda guardado aparte).
+        val ds = MediaCache.streamFactory("downloads").setCacheWriteDataSinkFactory(null).createDataSource()
         try {
             val len = ds.open(DataSpec(Uri.parse("ytstream:${j.videoId}")))
             var total = 0L

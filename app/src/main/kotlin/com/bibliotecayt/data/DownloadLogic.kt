@@ -62,3 +62,10 @@ fun downloadErrorSummary(message: String?): String {
     if (t.isEmpty()) t = line
     return if (t.length > 90) t.take(87) + "…" else t
 }
+
+/**
+ * ¿Esta descarga usa la vía rápida (audio original directo, sin yt-dlp ni ffmpeg)? Solo para audio en su formato original (M4A):
+ * MP3 y Opus necesitan convertir y los videos necesitan unir pistas, y eso solo lo hace el método completo.
+ */
+fun useFastDownload(enabled: Boolean, isVideo: Boolean, audioFormat: String, validVideoId: Boolean): Boolean =
+    enabled && !isVideo && audioFormat == "m4a" && validVideoId

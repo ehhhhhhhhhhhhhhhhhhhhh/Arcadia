@@ -113,9 +113,16 @@ object Online {
     }
 
     /** Artistas que ya forman parte de tu música (biblioteca + lo que escuchaste), para darles un empujón al ordenar. */
+    @Volatile private var heardFor: List<*>? = null
+    @Volatile private var heardSet: Set<String> = emptySet()
+
+    /** Se recalcula solo cuando cambia la biblioteca (antes se normalizaban TODOS los artistas en cada búsqueda). */
     private fun heardArtists(): Set<String> {
+        val lib = Store.library.value ?: return emptySet()
+        if (lib === heardFor) return heardSet
         val out = HashSet<String>()
-        Store.library.value?.forEach { if (it.artist.isNotBlank()) out.add(norm(it.artist)) }
+        lib.forEach { if (it.artist.isNotBlank()) out.add(norm(it.artist)) }
+        heardSet = out; heardFor = lib
         return out
     }
 
@@ -124,7 +131,7 @@ object Online {
      * TODAS sus canciones en el orden del disco. Además devuelve los álbumes y artistas que coinciden, por separado.
      * El orden tiene en cuenta la popularidad (posición en YouTube Music) y tus artistas. Las copias se guardan en memoria.
      */
-    suspend fun searchAll(q: String): SearchBundle {
+    suspend fun searchAll(q: String, onPartial: (SearchBundle) -> Unit = {}): SearchBundle {
         NetPolicy.check(NetFeature.SEARCH)        // si el modo de consumo no deja buscar, se avisa en vez de gastar datos
         val mode = EngineMode.of(App.settings.engine)
         val key = "all:" + mode.id + ":" + q.lowercase().trim() + ":" + App.settings.artistProfiles
@@ -132,8 +139,9 @@ object Online {
         val t0 = android.os.SystemClock.elapsedRealtime()
         val out = try {
             when (mode) {
-                EngineMode.YTDLP -> searchYtdlp(q)
-                EngineMode.INNERTUBE -> searchInnerTube(q, ytdlpBackup = true)
+                // Buscar con yt-dlp obliga a arrancar Python (varios segundos; medido 4–16 s): para BUSCAR se usa siempre la búsqueda
+                // de YouTube Music (≈0,3 s) y yt-dlp queda de respaldo si no devuelve nada. El audio sigue saliendo según el motor elegido.
+                EngineMode.YTDLP, EngineMode.INNERTUBE -> searchInnerTube(q, ytdlpBackup = true, onPartial = onPartial)
                 EngineMode.RACE -> searchRace(q)
             }
         } catch (e: NetBlocked) { throw e
@@ -145,45 +153,39 @@ object Online {
     }
 
     /**
-     * Only YouTube-DLP: yt-dlp busca las canciones. Los álbumes y artistas (YouTube Music, solo si los perfiles de artista están
-     * activos) se piden DESPUÉS, nunca a la vez, y sin esos perfiles InnerTube no se usa para nada. Si yt-dlp falla no hay respaldo
-     * de InnerTube en este modo: se informa el error.
+     * Búsqueda de YouTube Music. Las canciones se muestran APENAS llegan ([onPartial]); los álbumes, artistas y el orden fino por álbum
+     * llegan después sin hacer esperar a nadie. Si no devuelve canciones, yt-dlp de respaldo.
      */
-    private suspend fun searchYtdlp(q: String): SearchBundle {
-        val songs = flat("ytsearch20:$q", 20, query = q)
-        if (!(App.settings.artistProfiles && NetPolicy.allowed(NetFeature.ARTISTS))) return SearchBundle(songs, emptyList(), emptyList())
-        val (albumHits, artistHits) = coroutineScope {
-            val ad = async(Dispatchers.IO) { try { InnerTube.searchAlbums(q) } catch (e: NetBlocked) { throw e } catch (e: Exception) { emptyList() } }
-            val rd = async(Dispatchers.IO) { try { InnerTube.searchArtists(q) } catch (e: NetBlocked) { emptyList() } catch (e: Exception) { emptyList() } }
-            ad.await() to rd.await()
-        }
-        val best = bestAlbumMatch(q, albumHits)
-        val albumTracks = best?.let { b -> try { withContext(Dispatchers.IO) { InnerTube.albumTracks(b.browseId, b.name, b.artist) } } catch (e: NetBlocked) { throw e } catch (e: Exception) { null } }
-        val ordered = if (albumTracks != null) orderResults(q, songs, albumTracks, heardArtists()) else songs
-        return SearchBundle(ordered, relevantAlbums(q, albumHits, best), relevantArtists(q, artistHits))
-    }
-
-    /** InnerTube primero (comportamiento de siempre); si no encuentra nada válido, yt-dlp de respaldo. */
-    private suspend fun searchInnerTube(q: String, ytdlpBackup: Boolean): SearchBundle {
+    private suspend fun searchInnerTube(q: String, ytdlpBackup: Boolean, onPartial: (SearchBundle) -> Unit = {}): SearchBundle {
         val wantArtists = App.settings.artistProfiles && NetPolicy.allowed(NetFeature.ARTISTS)
         var innerFailure: Exception? = null
-        val (songs, albumHits, artistHits) = coroutineScope {
-            val sd = async(Dispatchers.IO) { try { InnerTube.searchSongs(q) } catch (e: NetBlocked) { throw e } catch (e: Exception) { innerFailure = e; emptyList() } }
-            val ad = async(Dispatchers.IO) { try { InnerTube.searchAlbums(q) } catch (e: NetBlocked) { throw e } catch (e: Exception) { emptyList() } }
+        return coroutineScope {
+            val sd = async(Dispatchers.IO) { try { InnerTube.searchSongs(q) } catch (e: NetBlocked) { throw e } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { innerFailure = e; emptyList() } }
+            val ad = async(Dispatchers.IO) { try { InnerTube.searchAlbums(q) } catch (e: NetBlocked) { throw e } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() } }
             val rd = async(Dispatchers.IO) {
-                if (!wantArtists) emptyList() else try { InnerTube.searchArtists(q) } catch (e: NetBlocked) { emptyList() } catch (e: Exception) { emptyList() }
+                if (!wantArtists) emptyList() else try { InnerTube.searchArtists(q) } catch (e: NetBlocked) { emptyList() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
             }
-            Triple(sd.await(), ad.await(), rd.await())
+            val songs = sd.await()
+            val heard = heardArtists()
+            val first = withContext(Dispatchers.Default) { orderResults(q, songs, null, heard) }
+            if (first.isNotEmpty()) onPartial(SearchBundle(first, emptyList(), emptyList()))        // ya se puede ver y tocar
+            val albumHits = ad.await()
+            val artistHits = rd.await()
+            val best = bestAlbumMatch(q, albumHits)
+            // el orden del disco solo importa si lo buscado ES un álbum; no se deja esperando más de 3,5 s
+            val albumTracks = best?.let { b ->
+                kotlinx.coroutines.withTimeoutOrNull(3_500) {
+                    try { withContext(Dispatchers.IO) { InnerTube.albumTracks(b.browseId, b.name, b.artist) } } catch (e: NetBlocked) { throw e } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+                }
+            }
+            val ordered = if (albumTracks != null) withContext(Dispatchers.Default) { orderResults(q, songs, albumTracks, heard) } else first
+            val finalSongs = when {
+                ordered.isNotEmpty() -> ordered
+                ytdlpBackup -> flat("ytsearch20:$q", 20, query = q)     // respaldo: la búsqueda de YouTube Music no devolvió nada
+                else -> throw java.io.IOException(innerFailure?.message ?: "InnerTube no devolvió resultados")
+            }
+            SearchBundle(finalSongs, relevantAlbums(q, albumHits, best), relevantArtists(q, artistHits))
         }
-        val best = bestAlbumMatch(q, albumHits)
-        val albumTracks = best?.let { b -> try { withContext(Dispatchers.IO) { InnerTube.albumTracks(b.browseId, b.name, b.artist) } } catch (e: NetBlocked) { throw e } catch (e: Exception) { null } }
-        val ordered = orderResults(q, songs, albumTracks, heardArtists())
-        val finalSongs = when {
-            ordered.isNotEmpty() -> ordered
-            ytdlpBackup -> flat("ytsearch20:$q", 20, query = q)     // respaldo: InnerTube no encontró resultados válidos
-            else -> throw java.io.IOException(innerFailure?.message ?: "InnerTube no devolvió resultados")
-        }
-        return SearchBundle(finalSongs, relevantAlbums(q, albumHits, best), relevantArtists(q, artistHits))
     }
 
     /** Carrera: InnerTube y yt-dlp a la vez; gana el primero con canciones y el otro se cancela (se corta el proceso de yt-dlp). */

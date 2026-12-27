@@ -17,7 +17,7 @@ object SettingsPageKeys {
         "meta" to listOf("metaauto"),
         "widgets" to listOf("widgetalpha", "widgetartist", "widgetbg", "widgetcorners", "widgetlike", "widgetshuffle", "widgettext"),
         "queue" to listOf("focus", "skip_err", "infq", "unplug", "qlimit", "retry_n", "tapplays"),
-        "dl" to listOf("ask", "aq", "mode", "dlbackoff", "dllimit", "dlretries", "dlvalidate", "dldir", "par", "skipdup", "vh", "wifi"),
+        "dl" to listOf("ask", "aq", "mode", "dlbackoff", "dlfast", "dllimit", "dlretries", "dlvalidate", "dldir", "par", "skipdup", "vh", "wifi"),
         "stream" to listOf("cachemb", "engine", "prefmode", "prefetch", "prefsec", "prefwifi", "sckb", "srowact", "stap", "swarm", "streamq", "streamqm"),
         "reco" to listOf("reconum", "reco", "recosaved", "recomode", "reconovel", "recooff", "recoper", "recorefresh", "recosource"),
         "power" to listOf("databadge", "datawarn", "powermode"),

@@ -15,8 +15,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * «Medir yt-dlp»: tres mediciones seguidas que dicen DÓNDE se va el tiempo en ESTE teléfono (arranque, extracción normal, extracción
- * con un cliente que no usa JavaScript) y qué motor de JavaScript detectó yt-dlp. No descarga audio. Usa el turno único de yt-dlp,
+ * «Medir y optimizar yt-dlp»: mide el arranque y la extracción normal en ESTE teléfono, prueba varios clientes de YouTube y deja elegido
+ * el más rápido que de verdad sirve; dice además qué motor de JavaScript detectó yt-dlp. No descarga audio. Usa el turno único de yt-dlp,
  * así que no compite con la reproducción. El resultado queda también en el informe de diagnóstico.
  */
 object YtdlpDiag {
@@ -50,19 +50,14 @@ object YtdlpDiag {
         val full = measure("normal", 90) {
             StreamResolver.diagRequest("https://www.youtube.com/watch?v=$SAMPLE", Strategy.YTDLP, listOf("-v" to null, "-g" to null))
         }
-        onStep("3/3 Extrayendo con un cliente sin JavaScript…")
-        val noJs = measure("sin JS", 60) {
-            StreamResolver.diagRequest("https://www.youtube.com/watch?v=$SAMPLE", Strategy.YTDLP,
-                listOf("--extractor-args" to "youtube:player_client=android_vr", "-g" to null))
-        }
+        onStep("3/3 Buscando el cliente más rápido…")
+        val out = YtClientTuner.calibrate(if (full.ok) full.ms else 30_000L) { onStep("3/3 $it") }
         val banner = full.err
         val lines = diagnoseYtdlp(YtStep("arranque", start.ms, start.ok, start.note), YtStep("normal", full.ms, full.ok, full.note),
-            YtStep("sin JS", noJs.ms, noJs.ok, noJs.note), jsRuntimeDetected(banner))
+            out.probes, out.picked, jsRuntimeDetected(banner))
         val sb = StringBuilder()
         sb.append("Arranque: ${start.ms} ms${if (start.ok) "" else " (falló: ${start.note})"}\n")
-        sb.append("Extracción normal: ${full.ms} ms${if (full.ok) "" else " (falló: ${full.note})"}\n")
-        sb.append("Extracción sin JavaScript: ${noJs.ms} ms${if (noJs.ok) "" else " (falló: ${noJs.note})"}\n")
-        sb.append("Motor de JavaScript pedido por la app: ${StreamResolver.jsRuntimeArg ?: "ninguno (se usa lo que traiga yt-dlp)"}\n\n")
+        sb.append("Extracción normal: ${full.ms} ms${if (full.ok) "" else " (falló: ${full.note})"}\n\n")
         lines.forEach { sb.append("• ").append(it).append('\n') }
         val hi = verboseHighlights(banner)
         if (hi.isNotEmpty()) { sb.append("\nEncabezado de yt-dlp:\n"); hi.forEach { sb.append(it.take(160)).append('\n') } }

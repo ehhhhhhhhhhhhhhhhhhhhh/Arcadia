@@ -42,14 +42,25 @@ class YtdlpTuningTest {
     }
 
     @Test fun saysWhereTheTimeGoes() {
-        val slowStart = diagnoseYtdlp(YtStep("a", 9_000, true), YtStep("b", 20_000, true), YtStep("c", 18_000, true), true)
-        assertTrue(slowStart.any { "tarda 9 s solo en iniciar" in it })
-        val js = diagnoseYtdlp(YtStep("a", 1_500, true), YtStep("b", 26_000, true), YtStep("c", 6_000, true), true)
-        assertTrue(js.any { "JavaScript es lo que más pesa" in it })
-        val noRuntime = diagnoseYtdlp(YtStep("a", 1_500, true), YtStep("b", 26_000, true), null, false)
-        assertTrue(noRuntime.any { "NO encontró ningún motor" in it })
-        val failed = diagnoseYtdlp(YtStep("a", 1_500, true), YtStep("b", 90_000, false, "pasó el tope"), YtStep("c", 5_000, false, "x"), null)
-        assertTrue(failed.any { "falló" in it })
+        // medido en un teléfono real: arranque 10–16 s, normal 26 s, y un cliente que respondió (aunque sin audio) en 4 s
+        val probes = listOf(ClientProbe("android_vr", 4_200, false, "sin URL de audio"), ClientProbe("tv", 6_500, true))
+        val d = diagnoseYtdlp(YtStep("a", 15_900, true), YtStep("b", 26_400, true), probes, "tv", true)
+        assertTrue(d.any { "carga en frío" in it })
+        assertTrue(d.any { "desafío de JavaScript" in it && "es lo que más pesa" in it })
+        assertTrue(d.any { "Cliente elegido: tv" in it })
+        assertTrue(d.any { "detectó un motor de JavaScript" in it })
+    }
+
+    @Test fun saysWhenNothingBeatsTheNormalMethod() {
+        val d = diagnoseYtdlp(YtStep("a", 1_500, true), YtStep("b", 9_000, true), listOf(ClientProbe("tv", 8_500, true)), null, true)
+        assertTrue(d.any { "se mantiene el método normal" in it })
+        assertTrue(d.any { "no es el problema" in it })
+    }
+
+    @Test fun noRuntimeAndFailedExtraction() {
+        val d = diagnoseYtdlp(YtStep("a", 1_500, true), YtStep("b", 90_000, false, "pasó el tope"), emptyList(), null, false)
+        assertTrue(d.any { "falló" in it })
+        assertTrue(d.any { "NO encontró ningún motor" in it })
     }
 
     @Test fun awaitsAnInFlightWarmButNotForever() {
