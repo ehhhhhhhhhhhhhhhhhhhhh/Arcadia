@@ -318,6 +318,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("maint", "Diagnóstico de reproducción", "Batería sin restricciones", "Si la música se corta sola con la pantalla apagada", "bateria restricciones optimizacion segundo plano se corta para sola desaparece notificacion ahorro energia"))
     add(e("maint", "Diagnóstico de reproducción", "Ver diagnóstico", "Por qué se cerró la app, errores y velocidad de resolución", "diagnostico errores crash cierre motivo log tarda cargar canciones lentas resolucion compartir"))
     add(e("maint", "Diagnóstico de reproducción", "Medir y optimizar yt-dlp", "Elige el método más rápido para obtener el audio", "yt-dlp medir optimizar lento tarda extraccion javascript quickjs arranque diagnostico velocidad cliente"))
+    add(e("maint", "Diagnóstico de reproducción", "Optimizar yt-dlp solo", "Mide y elige el método más rápido en segundo plano", "yt-dlp optimizar automatico solo segundo plano cliente rapido lento"))
     add(e("maint", "Importar", "Importar listas de Spotify", "Desde un archivo exportado o un enlace público; revisás lo dudoso", "spotify importar lista playlist csv json exportify enlace link traer migrar canciones youtube music coincidencias"))
     add(e("maint", "Espacio", "Revisar canciones repetidas", "Busca copias y te deja elegir cuáles quitar", "duplicadas repetidas copias limpiar espacio liberar mismo tema dos veces"))
     add(e("maint", "Espacio", "Borrar archivos temporales", "Restos de descargas interrumpidas", "limpiar liberar espacio temporales incompletas"))

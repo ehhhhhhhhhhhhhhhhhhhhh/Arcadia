@@ -646,6 +646,7 @@ private fun MaintPage() {
     var measuring by remember { mutableStateOf(false) }
     var measureStep by remember { mutableStateOf("") }
     var measureResult by remember { mutableStateOf<String?>(null) }
+    SToggle("Optimizar yt-dlp solo", "Una vez, en segundo plano y cuando no estés escuchando nada, mide y elige el método más rápido para obtener el audio (se repite cada tanto)", s.ytAuto) { s.ytAuto = it }
     SRow("Medir y optimizar yt-dlp", if (measuring) measureStep else "Mide en este teléfono dónde se va el tiempo al obtener una canción y deja elegido el método más rápido que funcione. Tarda unos minutos y no descarga audio", Icons.Default.Info, onClick = {
         if (!measuring) {
             measuring = true; measureStep = "Preparando…"

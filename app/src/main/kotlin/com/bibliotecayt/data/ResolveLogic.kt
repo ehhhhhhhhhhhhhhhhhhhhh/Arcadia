@@ -124,13 +124,27 @@ object ResolvePlan {
 
     /** Cuánto se espera en total por motor antes de rendirse (yt-dlp en frío con QuickJS puede tardar 15-25 s por intento). */
     fun deadlineMs(mode: EngineMode): Long = when (mode) {
-        EngineMode.YTDLP -> 100_000L
-        EngineMode.INNERTUBE -> 70_000L
-        EngineMode.RACE -> 80_000L
+        EngineMode.YTDLP -> 150_000L
+        EngineMode.INNERTUBE -> 100_000L
+        EngineMode.RACE -> 120_000L
     }
 
     /** Tope de cada ejecución de yt-dlp según el peldaño. */
     fun ytdlpTimeoutS(s: Strategy): Long = if (s == Strategy.YTDLP) 35L else 30L
+
+    /**
+     * Tope REAL de cada ejecución de yt-dlp, según lo que tarda ESTE teléfono. Con un tope fijo de 35 s (el valor de antes) un teléfono
+     * lento o con poca memoria cortaba el proceso casi terminado (el arranque en frío solo puede pasar de 30 s), y cada reintento
+     * volvía a empezar de cero y a fallar. Sin éxitos recientes (primer uso, arranque en frío) se da mucho margen; con ellos, el triple
+     * de la mediana de las últimas extracciones (entre un mínimo y 150 s). Un proceso que de verdad se colgó se corta igual, solo que más tarde.
+     */
+    fun adaptiveYtTimeoutS(s: Strategy, recentOkMs: List<Long>): Long {
+        val first = s == Strategy.YTDLP
+        if (recentOkMs.isEmpty()) return if (first) 120L else 90L
+        val sorted = recentOkMs.sorted()
+        val medianS = sorted[sorted.size / 2] / 1000L
+        return (medianS * 3L).coerceIn(if (first) 75L else 60L, 150L)
+    }
 
     private fun ytSteps(h: StrategyHealth, now: Long, avoid: Set<Strategy>, firstDelay: Long): List<PlanStep> {
         val healthy = YT_LADDER.filter { !h.tripped(it, now) && it !in avoid }

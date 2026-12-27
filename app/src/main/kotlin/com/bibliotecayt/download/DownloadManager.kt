@@ -212,7 +212,8 @@ object DownloadManager {
                 req.addOption("--no-mtime")
                 req.addOption("--socket-timeout", "20")
                 // misma carpeta de caché propia y persistente que usa el reproductor (si no, yt-dlp puede no tener dónde guardarla)
-                req.addOption("--cache-dir", File(App.instance.cacheDir, "ytdlp").apply { mkdirs() }.absolutePath)
+                req.addOption("--cache-dir", StreamResolver.ytCacheDir())
+                StreamResolver.pluginDirArg?.let { req.addOption("--plugin-dirs", it) }
                 req.addOption("-N", "4")
                 req.addOption("--retries", App.settings.dlRetries.toString())
                 if (App.settings.dlLimitRate != "0") req.addOption("--limit-rate", App.settings.dlLimitRate)

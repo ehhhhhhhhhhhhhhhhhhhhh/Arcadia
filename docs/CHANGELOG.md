@@ -1,6 +1,8 @@
 # Arcadia 6.4.2
 
 **No se compiló ni se probó en un celular** (sin Android SDK ni YouTube en este entorno); pasan las 489 pruebas JVM y las verificaciones estáticas.
+- Tope de yt-dlp adaptativo al teléfono (antes 35 s fijos cortaban extracciones válidas), presupuesto total 150 s, medición con reloj desde el turno, interrupciones claras y optimización automática en segundo plano.
+- Plugin de yt-dlp que activa la caché del reproductor procesado (caché compartida con descargas), calentamiento en frío al abrir, cliente «default,-tv_samsung» entre los candidatos; año/género al reproducir, en lazo periódico y con respaldo MusicBrainz.
 
 ## Lo que mostró «Medir yt-dlp» en tu teléfono
 - Arranque: 10–16 s la primera vez, pero una ejecución completa posterior con un cliente de YouTube tardó ~4 s en total. Es decir: el arranque lento es la carga en frío (Android saca de la memoria los archivos de Python y yt-dlp), no el programa.

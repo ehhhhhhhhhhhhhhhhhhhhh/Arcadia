@@ -207,6 +207,7 @@ class AppSettings(ctx: Context) {
     var splashAnim by Pref(sp, "splashanim", true)          // animación de entrada del logo al abrir la app
     var ytClient by Pref(sp, "ytclient", "")                // cliente de YouTube elegido por «Medir y optimizar yt-dlp» ("" = el normal)
     var ytClientDay by Pref(sp, "ytclientday", 0)           // día (desde 1970) en que se eligió
+    var ytAuto by Pref(sp, "ytauto", true)                  // medir y elegir solo el cliente más rápido de yt-dlp (en segundo plano)
 
     // ---- Reproductor ----
     var playerBgMode by Pref(sp, "pbgmode", if (sp.getString("pbg", "cover") == "theme") "off" else "smooth")

@@ -9,7 +9,8 @@ package com.bibliotecayt.data
  */
 
 /** Clientes que se prueban, de los más baratos a los más pesados (los nombres inválidos solo generan un aviso en yt-dlp). */
-val CLIENT_CANDIDATES = listOf("android_vr", "tv", "web_embedded", "web_safari", "mweb", "ios")
+// «default,-tv_samsung»: los clientes por defecto SIN tv_samsung (el que exige resolver el desafío pesado de JavaScript); lo que queda no lo necesita.
+val CLIENT_CANDIDATES = listOf("default,-tv_samsung", "tv", "web_embedded", "mweb", "web_safari", "ios")
 
 /** Con una extracción así de rápida se deja de probar: no hace falta buscar más. */
 const val GOOD_ENOUGH_MS = 9_000L
@@ -23,8 +24,9 @@ const val CLIENT_STALE_DAYS = 14
 /** Resultado de probar un cliente: tardó [ms]; [ok] = devolvió una URL de audio Y esa URL respondió. */
 data class ClientProbe(val client: String, val ms: Long, val ok: Boolean, val note: String = "")
 
-/** Solo letras minúsculas y guion bajo: el valor viaja a la línea de comandos de yt-dlp, no puede traer nada más. */
-fun validClient(c: String?): Boolean = c != null && c.length in 2..24 && c.all { it in 'a'..'z' || it == '_' }
+/** Letras minúsculas, guion bajo, coma y guion (para «default,-tv_samsung»): el valor viaja a la línea de comandos de yt-dlp, no puede traer nada más. */
+fun validClient(c: String?): Boolean =
+    c != null && c.length in 2..40 && c.all { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == ',' || it == '-' } && c[0] != '-' && c[0] != ','
 
 fun clientArg(client: String): String = "youtube:player_client=$client"
 
@@ -46,4 +48,19 @@ class OverrideGuard(private val max: Int = OVERRIDE_MAX_FAILS) {
     /** true = abandonar el cliente elegido y volver al método normal. */
     fun failed(): Boolean { fails++; return fails >= max }
     fun reset() { fails = 0 }
+}
+
+/** Qué hace el ciclo automático de medición en cada vuelta. */
+enum class AutoTune { RUN, WAIT, STOP }
+
+/**
+ * Decide si medir ahora, esperar o dejar de intentar. Solo mide cuando hace falta (nunca medido o medición vieja), el motor lo usa,
+ * hay red permitida y NADA está sonando ni resolviéndose (la medición lanza varios yt-dlp seguidos). Si se ocupa, espera y reintenta
+ * unas pocas veces; si no, queda para el próximo arranque.
+ */
+fun autoTuneDecision(enabled: Boolean, stale: Boolean, usesYtdlp: Boolean, networkOk: Boolean, busy: Boolean, tries: Int, maxTries: Int = 6): AutoTune = when {
+    !enabled || !stale || !usesYtdlp -> AutoTune.STOP
+    tries >= maxTries -> AutoTune.STOP
+    !networkOk || busy -> AutoTune.WAIT
+    else -> AutoTune.RUN
 }

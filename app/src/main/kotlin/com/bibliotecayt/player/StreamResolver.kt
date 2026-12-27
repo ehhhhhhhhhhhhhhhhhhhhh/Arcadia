@@ -8,7 +8,12 @@ import com.bibliotecayt.App
 import com.bibliotecayt.data.EngineMode
 import com.bibliotecayt.data.FormatVerdict
 import com.bibliotecayt.data.InnerTube
+import com.bibliotecayt.data.CacheFile
 import com.bibliotecayt.data.Net
+import com.bibliotecayt.data.PLUGIN_REL_PATH
+import com.bibliotecayt.data.PLUGIN_SOURCE
+import com.bibliotecayt.data.solverCachePrune
+import com.bibliotecayt.data.solverCacheWarm
 import com.bibliotecayt.data.AudioError
 import com.bibliotecayt.data.ErrorSignals
 import com.bibliotecayt.data.classifyAudioError
@@ -52,6 +57,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** La resolución se canceló a propósito (otra canción tomó el turno, ganó otra vía o el reproductor abandonó la carga): no es una falla de la vía. */
 class ResolveCancelled(msg: String) : java.io.InterruptedIOException(msg)
+/** yt-dlp estuvo ocupado (con canciones pedidas) todo el tiempo que se esperó: no es un fallo del método. */
+class YtBusy(msg: String) : java.io.IOException(msg)
 
 /** La obtención del audio falló (ninguna vía consiguió una URL válida): el reproductor la clasifica como error de extracción. */
 class ResolveFailed(msg: String?, cause: Throwable?) : IOException(msg, cause)
@@ -97,6 +104,10 @@ object StreamResolver : ResolvingDataSource.Resolver {
     /** ¿Se está obteniendo ahora mismo el enlace de audio de esta canción? (el reproductor lo usa para no darla por trabada) */
     fun isResolving(id: String): Boolean = id in resolving
 
+    /** ¿Hay alguna extracción en curso (de primer plano o de segundo plano)? */
+    fun isBusy(): Boolean = fgActive.get() > 0 || runningPid != null
+    fun usesYtdlp(): Boolean = mode() != EngineMode.INNERTUBE
+
     /** Dentro de [block] (precarga) nunca se lanza yt-dlp: es lento y pesado y no se usa a ciegas. */
     fun <T> fastOnly(block: () -> T): T {
         fast.set(true)
@@ -139,6 +150,11 @@ object StreamResolver : ResolvingDataSource.Resolver {
     fun onNetworkChanged() { cache.clear(); savedAt.clear(); sourceOf.clear(); avoid.clear(); persist() }
 
     /** Corta (a propósito) la ejecución de yt-dlp con ese id de proceso. */
+    // duraciones de las últimas extracciones con éxito (en este teléfono): de ahí sale el tope adaptativo de cada ejecución
+    private val ytOkMs = ArrayDeque<Long>()
+    private fun noteYtOk(ms: Long) = synchronized(ytOkMs) { ytOkMs.addLast(ms); while (ytOkMs.size > 8) ytOkMs.removeFirst() }
+    private fun ytTimeoutS(s: Strategy): Long = ResolvePlan.adaptiveYtTimeoutS(s, synchronized(ytOkMs) { ytOkMs.toList() })
+
     private fun kill(pid: String) {
         cancelledPids.add(pid)
         runCatching { YoutubeDL.getInstance().destroyProcessById(pid) }
@@ -157,7 +173,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
         if (preemptWarm) runningPid?.takeIf { it.startsWith("warm-") }?.let { kill(it); playMetrics.jobCancelled() }   // lo que pidió la persona pasa antes que la precarga
         while (true) {
             if (fgActive.get() == 0 && ytSlot.tryAcquire()) { if (fgActive.get() == 0) break; ytSlot.release() }
-            if (SystemClock.elapsedRealtime() > until) throw IOException("yt-dlp está ocupado con otra tarea")
+            if (SystemClock.elapsedRealtime() > until) throw YtBusy("yt-dlp está ocupado con otra tarea")
             Thread.sleep(100)
         }
         try {
@@ -238,12 +254,12 @@ object StreamResolver : ResolvingDataSource.Resolver {
             val req = YoutubeDLRequest("https://www.youtube.com/watch?v=$id")
             applyYtOptions(req, q)
             req.addOption("--print", "%(id)s|%(urls)s")
-            val killer = watch.schedule(Runnable { kill(pid) }, ResolvePlan.ytdlpTimeoutS(Strategy.YTDLP) + 10L, TimeUnit.SECONDS)
+            val killer = watch.schedule(Runnable { kill(pid) }, ytTimeoutS(Strategy.YTDLP) + 10L, TimeUnit.SECONDS)
             val out = try { YoutubeDL.getInstance().execute(req, pid, null).out } finally { killer.cancel(false) }
             val got = parseBatchOutput(out)
             val now = System.currentTimeMillis()
             for ((gid, url) in got) { val key = "$gid#$q"; cache[key] = url to urlExpiryMs(url, now); savedAt[key] = now; sourceOf[key] = Strategy.YTDLP }
-            if (got.isNotEmpty()) { health.ok(Strategy.YTDLP); ResolveStats.record(Strategy.YTDLP, true, SystemClock.elapsedRealtime() - t0); persist() }
+            if (got.isNotEmpty()) { health.ok(Strategy.YTDLP); noteYtOk(SystemClock.elapsedRealtime() - t0); ResolveStats.record(Strategy.YTDLP, true, SystemClock.elapsedRealtime() - t0); persist() }
             else if (pid !in cancelledPids) ResolveStats.record(Strategy.YTDLP, false, SystemClock.elapsedRealtime() - t0, "precarga sin resultado")
             return pid !in cancelledPids
         } catch (e: Exception) {
@@ -467,7 +483,28 @@ object StreamResolver : ResolvingDataSource.Resolver {
     }
 
     /** En filesDir y no en cacheDir: los «limpiadores» de los fabricantes vacían cacheDir y yt-dlp rehacía todo cada vez. */
-    private fun ytCacheDir(): String = java.io.File(App.instance.filesDir, "ytdlp-cache").apply { mkdirs() }.absolutePath
+    fun ytCacheDir(): String = java.io.File(App.instance.filesDir, "ytdlp-cache").apply { mkdirs() }.absolutePath
+
+    /**
+     * Carpeta de plugins de yt-dlp con el de Arcadia (activa la caché del reproductor ya procesado: ver YtPlugin.kt). null si no se pudo
+     * escribir: entonces todo sigue como antes. Se vuelve a escribir solo si cambió su contenido.
+     */
+    val pluginDirArg: String? by lazy {
+        runCatching {
+            val root = java.io.File(App.instance.filesDir, "yt-dlp-plugins")
+            val f = java.io.File(root, PLUGIN_REL_PATH)
+            if (!f.isFile || f.readText() != PLUGIN_SOURCE) { f.parentFile!!.mkdirs(); f.writeText(PLUGIN_SOURCE) }
+            root.absolutePath
+        }.getOrNull()
+    }
+
+    private fun solverFiles(): List<CacheFile> =
+        java.io.File(ytCacheDir()).walkTopDown().filter { it.isFile && it.parentFile?.name == "challenge-solver" }
+            .map { CacheFile(it.absolutePath, it.length(), it.lastModified()) }.toList()
+
+    private fun pruneSolverCache() = runCatching {
+        for (n in solverCachePrune(solverFiles(), System.currentTimeMillis())) java.io.File(n).delete()
+    }
 
     /**
      * Motor de JavaScript para el desafío de YouTube. yt-dlp solo activa «deno» por defecto; si la biblioteca empaquetó QuickJS se lo
@@ -518,11 +555,19 @@ object StreamResolver : ResolvingDataSource.Resolver {
             try {
                 Thread.sleep(3_000)                                   // que la pantalla termine de armarse primero
                 val pid = "warm-boot-${System.nanoTime()}"
+                // Con la caché del reproductor fría, una extracción de verdad la deja lista (la primera canción deja de pagar ~15 s) y además
+                // calienta Python y QuickJS. Con la caché lista basta con arrancar el programa. Solo si el modo de consumo permite streaming.
+                val cold = !solverCacheWarm(solverFiles(), System.currentTimeMillis()) && runCatching { NetPolicy.check(NetFeature.STREAM) }.isSuccess && Net.hasNetwork()
                 withYtSlot(pid, waitMs = 20_000L, preemptWarm = false) {
                     runBlocking { App.engine.await() }
-                    val killer = watch.schedule(Runnable { kill(pid) }, 40, TimeUnit.SECONDS)
-                    try { YoutubeDL.getInstance().execute(diagRequest(null, Strategy.YTDLP, listOf("--version" to null)), pid, null) } finally { killer.cancel(false) }
+                    val killer = watch.schedule(Runnable { kill(pid) }, if (cold) 150L else 40L, TimeUnit.SECONDS)
+                    try {
+                        val req = if (cold) diagRequest("https://www.youtube.com/watch?v=jNQXAC9IVRw", Strategy.YTDLP, listOf("-g" to null))
+                                  else diagRequest(null, Strategy.YTDLP, listOf("--version" to null))
+                        YoutubeDL.getInstance().execute(req, pid, null)
+                    } finally { killer.cancel(false) }
                 }
+                pruneSolverCache()
             } catch (e: Throwable) { /* es solo un calentamiento: si algo falla no pasa nada */ }
         }, "ytdlp-prewarm").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }
@@ -548,6 +593,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
     private fun applyYtOptions(req: YoutubeDLRequest, quality: String, s: Strategy = Strategy.YTDLP, client: String? = currentClient()) {
         for ((k, v) in ytdlpOptionsFor(s, quality, ytCacheDir(), client)) if (v == null) req.addOption(k) else req.addOption(k, v)
         jsRuntimeArg?.let { req.addOption("--js-runtimes", it) }
+        pluginDirArg?.let { req.addOption("--plugin-dirs", it) }
     }
 
     /**
@@ -565,6 +611,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
                 runningPid = pid
                 cancelledPids.remove(pid)
                 val timedOut = AtomicBoolean(false)
+                val tStart = SystemClock.elapsedRealtime()
                 val req = YoutubeDLRequest("https://www.youtube.com/watch?v=$id")
                 applyYtOptions(req, quality, strategy)
                 req.addOption("-g")
@@ -572,7 +619,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
                 val killer = watch.schedule(Runnable {
                     timedOut.set(true)
                     runCatching { YoutubeDL.getInstance().destroyProcessById(pid) }
-                }, ResolvePlan.ytdlpTimeoutS(strategy), TimeUnit.SECONDS)
+                }, ytTimeoutS(strategy), TimeUnit.SECONDS)
                 val out = try { YoutubeDL.getInstance().execute(req, pid, null).out }
                     catch (e: Exception) {
                         if (pid in cancelledPids && !timedOut.get()) throw ResolveCancelled("yt-dlp cancelado")
@@ -581,6 +628,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
                     finally { killer.cancel(false) }
                 val url = out.lines().map { it.trim() }.firstOrNull { it.startsWith("https://") }
                     ?: throw IOException("No se obtuvo la URL de audio")
+                noteYtOk(SystemClock.elapsedRealtime() - tStart)
                 if (usingOverride) overrideGuard.ok()
                 return url to urlExpiryMs(url, System.currentTimeMillis())
             } finally {

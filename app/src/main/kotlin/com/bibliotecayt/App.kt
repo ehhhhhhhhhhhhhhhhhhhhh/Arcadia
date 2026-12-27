@@ -39,6 +39,7 @@ class App : Application(), ImageLoaderFactory {
                 FFmpeg.getInstance().init(this@App)
                 engine.complete(Unit)
                 com.bibliotecayt.player.StreamResolver.prewarmEngine()
+                com.bibliotecayt.player.YtClientTuner.scheduleAuto()
             } catch (e: Throwable) {
                 engine.completeExceptionally(e)
                 return@launch
@@ -46,7 +47,11 @@ class App : Application(), ImageLoaderFactory {
             // Año, género y álbum que falten: se completan solos, de a poco y sin molestar (ver Enrich.autoFill)
             launch {
                 delay(45_000)
-                runCatching { com.bibliotecayt.data.Enrich.autoFill() }
+                // no una sola vez al abrir: sigue de a poco mientras la app esté viva hasta completar toda la biblioteca
+                while (true) {
+                    val n = runCatching { com.bibliotecayt.data.Enrich.autoFill() }.getOrDefault(0)
+                    delay(if (n > 0) 90_000L else 15 * 60_000L)
+                }
             }
             if (settings.autoUpdate) {
                 val last = settings.lastUpdateMs.toLongOrNull() ?: 0L

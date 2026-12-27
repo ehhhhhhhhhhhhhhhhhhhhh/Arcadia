@@ -69,4 +69,18 @@ class EnginePlanTest {
     @Test fun deadlinesAreBounded() {
         for (m in EngineMode.values()) assertTrue(ResolvePlan.deadlineMs(m) in 30_000L..150_000L)
     }
+
+    @Test fun ytdlpTimeoutAdaptsToThePhone() {
+        // sin éxitos recientes (arranque en frío): mucho margen, nunca los 35 s de antes
+        assertTrue(ResolvePlan.adaptiveYtTimeoutS(Strategy.YTDLP, emptyList()) >= 100L)
+        // teléfono rápido (4 s): el mínimo, no menos
+        assertEquals(75L, ResolvePlan.adaptiveYtTimeoutS(Strategy.YTDLP, listOf(4_000L, 5_000L, 4_500L)))
+        // teléfono lento (26 s de mediana): el triple, acotado
+        assertEquals(78L, ResolvePlan.adaptiveYtTimeoutS(Strategy.YTDLP, listOf(26_000L, 25_000L, 27_000L)))
+        assertEquals(150L, ResolvePlan.adaptiveYtTimeoutS(Strategy.YTDLP, listOf(80_000L, 90_000L)))
+        // los peldaños de respaldo nunca tienen menos de 60 s
+        assertTrue(ResolvePlan.adaptiveYtTimeoutS(Strategy.YTDLP_ALT, listOf(3_000L)) >= 60L)
+        // una extracción normal del teléfono lento (26 s) más el arranque en frío entra en el presupuesto total
+        assertTrue(ResolvePlan.deadlineMs(EngineMode.YTDLP) >= 120_000L + 25_000L)
+    }
 }

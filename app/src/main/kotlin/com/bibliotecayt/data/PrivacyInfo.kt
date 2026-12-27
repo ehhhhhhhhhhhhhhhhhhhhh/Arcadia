@@ -27,7 +27,7 @@ val NET_DISCLOSURES: List<NetDisclosure> = listOf(
     NetDisclosure(NetFeature.COVERS, "Los servidores de imágenes de YouTube",
         "La dirección de la portada y tu dirección IP.",
         "Guardar la portada junto con la canción."),
-    NetDisclosure(NetFeature.META, "itunes.apple.com (iTunes Search) y YouTube (la descripción del video)",
+    NetDisclosure(NetFeature.META, "itunes.apple.com (iTunes Search), musicbrainz.org (respaldo para año y género) y YouTube (la descripción del video)",
         "Título y artista de la canción (y su álbum si lo tiene) para buscar en el catálogo de iTunes; el identificador del video para leer su descripción; y tu dirección IP.",
         "Completar álbum, año y género que faltan."),
     NetDisclosure(NetFeature.DISCOVER, "music.youtube.com (YouTube)",

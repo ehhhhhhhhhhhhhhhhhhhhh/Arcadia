@@ -24,7 +24,8 @@ class YtClientsTest {
     @Test fun neverPicksAnInvalidName() {
         assertNull(pickClient(listOf(p("tv; rm -rf", 1_000)), 26_000))
         assertFalse(validClient("a b")); assertFalse(validClient("TV")); assertFalse(validClient("")); assertFalse(validClient(null))
-        assertFalse(validClient("x".repeat(30)))
+        assertFalse(validClient("x".repeat(50))); assertFalse(validClient("-tv")); assertFalse(validClient("tv;x=1")); assertFalse(validClient("tv x"))
+        assertTrue(validClient("default,-tv_samsung"))
         assertTrue(validClient("android_vr"))
     }
 
@@ -55,5 +56,17 @@ class YtClientsTest {
         // los respaldos no heredan el cliente elegido: si ese falló, hay que probar otra cosa
         assertFalse(ytdlpOptionsFor(Strategy.YTDLP_COMPAT, "best", "/c", "tv").any { it.first == "--extractor-args" })
         assertTrue(ytdlpOptionsFor(Strategy.YTDLP_ALT, "best", "/c", "tv").contains("--extractor-args" to YT_ALT_CLIENTS))
+    }
+
+    @Test fun autoTuneOnlyRunsWhenNeededAndIdle() {
+        fun d(enabled: Boolean = true, stale: Boolean = true, ytdlp: Boolean = true, net: Boolean = true, busy: Boolean = false, tries: Int = 0) =
+            autoTuneDecision(enabled, stale, ytdlp, net, busy, tries)
+        assertEquals(AutoTune.RUN, d())
+        assertEquals(AutoTune.STOP, d(enabled = false))
+        assertEquals(AutoTune.STOP, d(stale = false))
+        assertEquals(AutoTune.STOP, d(ytdlp = false))
+        assertEquals(AutoTune.WAIT, d(busy = true))
+        assertEquals(AutoTune.WAIT, d(net = false))
+        assertEquals(AutoTune.STOP, d(busy = true, tries = 6))
     }
 }

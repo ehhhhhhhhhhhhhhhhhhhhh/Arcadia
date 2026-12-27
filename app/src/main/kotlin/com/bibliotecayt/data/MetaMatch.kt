@@ -44,6 +44,24 @@ fun itunesCandidates(results: List<Map<String, Any?>>): List<MetaCandidate> = re
     )
 }
 
+/** «hip hop» -> «Hip Hop». */
+fun prettyGenre(raw: String?): String? {
+    val t = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return t.split(' ').filter { it.isNotEmpty() }.joinToString(" ") { w -> w.split('-').joinToString("-") { it.replaceFirstChar { c -> c.uppercase() } } }
+}
+
+/** Resultados de MusicBrainz (ya aplanados: title, artist, album, date, genre, lengthMs) a candidatos. Año = primera fecha de salida. */
+fun musicBrainzCandidates(rows: List<Map<String, Any?>>): List<MetaCandidate> = rows.mapNotNull { m ->
+    val title = (m["title"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+    val artist = (m["artist"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+    MetaCandidate(
+        title = title, artist = artist, album = (m["album"] as? String)?.takeIf { it.isNotBlank() },
+        year = (m["date"] as? String)?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2100 } ?: 0,
+        genre = prettyGenre(m["genre"] as? String), trackNo = 0,
+        durationSec = ((m["lengthMs"] as? Number)?.toLong() ?: 0L) / 1000
+    )
+}
+
 fun remoteCandidates(list: List<Remote>): List<MetaCandidate> =
     list.map { MetaCandidate(it.title, it.artist, it.album?.takeIf { a -> a.isNotBlank() }, 0, null, 0, it.durationSec) }
 

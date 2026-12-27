@@ -4,6 +4,7 @@ import com.bibliotecayt.App
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -38,6 +39,22 @@ object Enrich {
         return itunesCandidates(rows)
     }
 
+    /** Resultados de MusicBrainz (gratis y sin cuenta) para «artista título»: respaldo para año y género cuando iTunes no tiene la canción. */
+    fun musicBrainz(title: String, artist: String): List<MetaCandidate> {
+        val q = URLEncoder.encode("recording:\"${cleanForLookup(title).replace("\"", "")}\" AND artist:\"${artist.replace("\"", "")}\"", "UTF-8")
+        val txt = http("https://musicbrainz.org/ws/2/recording/?query=$q&fmt=json&limit=5") ?: return emptyList()
+        val arr = JSONObject(txt).optJSONArray("recordings") ?: return emptyList()
+        val rows = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { r ->
+            val credit = r.optJSONArray("artist-credit")
+            val who = (0 until (credit?.length() ?: 0)).joinToString("") { i -> credit?.optJSONObject(i)?.let { it.optString("name") + it.optString("joinphrase") } ?: "" }
+            val tags = r.optJSONArray("tags")
+            val topTag = (0 until (tags?.length() ?: 0)).mapNotNull { tags?.optJSONObject(it) }.maxByOrNull { it.optInt("count") }?.optString("name")
+            mapOf<String, Any?>("title" to r.optString("title"), "artist" to who, "date" to r.optString("first-release-date"),
+                "album" to r.optJSONArray("releases")?.optJSONObject(0)?.optString("title"), "genre" to topTag, "lengthMs" to r.optLong("length"))
+        }
+        return musicBrainzCandidates(rows)
+    }
+
     suspend fun complete(
         videoId: String, title: String, artist: String, durationSec: Long,
         album: String?, year: Int, genre: String?, trackNo: Int, label: String?,
@@ -69,6 +86,17 @@ object Enrich {
                     if (yr <= 0) yr = best.year
                     if (gn == null) gn = best.genre
                     if (no <= 0) no = best.trackNo
+                }
+            } catch (e: CancellationException) { throw e } catch (e: NetBlocked) { throw e } catch (e: Exception) { }
+        }
+        // 2b) respaldo para año y género: MusicBrainz (solo si iTunes no los trajo)
+        if (yr <= 0 || gn == null) {
+            try {
+                val best = pickBest(title, artist, durationSec, musicBrainz(title, artist))
+                if (best != null) {
+                    if (yr <= 0) yr = best.year
+                    if (gn == null) gn = best.genre
+                    if (al == null) al = best.album
                 }
             } catch (e: CancellationException) { throw e } catch (e: NetBlocked) { throw e } catch (e: Exception) { }
         }
@@ -113,6 +141,30 @@ object Enrich {
      * no tienen álbum, año o género (si «Completar año y datos extra solos» está activo y el modo de consumo lo permite).
      * Lo que no se encuentra no se vuelve a intentar hasta pasadas dos semanas.
      */
+    private val inFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Una canción acaba de empezar a sonar: si es de la biblioteca y le falta año, género o álbum, se completa YA en segundo plano
+     * (unos segundos después, para que la reproducción arranque primero; nunca la espera ni compite con ella).
+     */
+    fun onPlay(videoId: String) {
+        if (!App.settings.metaAuto || videoId.length != 11 || !inFlight.add(videoId)) return
+        App.scope.launch {
+            try {
+                if (!NetPolicy.allowed(NetFeature.META)) return@launch
+                val t = App.db.dao().trackByVid(videoId) ?: return@launch
+                if (!metaNeeds(t.album, t.year, t.genre)) return@launch
+                val sp = triedPrefs
+                val now = System.currentTimeMillis()
+                if (now - sp.getLong("t_$videoId", 0L) < META_RETRY_MS) return@launch
+                delay(8_000)
+                enrichStored(t)
+                sp.edit().putLong("t_$videoId", System.currentTimeMillis()).apply()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { } finally { inFlight.remove(videoId) }
+        }
+    }
+
+    /** Devuelve cuántas canciones revisó (0 = no había nada que hacer o no está permitido): quien la llama decide cuándo volver a mirar. */
     suspend fun autoFill(): Int {
         if (!App.settings.metaAuto || !NetPolicy.allowed(NetFeature.META)) return 0
         val sp = triedPrefs
@@ -120,15 +172,15 @@ object Enrich {
         val tried = rows.mapNotNull { t -> t.videoId.takeIf { it.isNotBlank() }?.let { it to sp.getLong("t_$it", 0L) } }.filter { it.second > 0L }.toMap()
         val batch = metaBatch(rows.map { MetaRow(it.id, it.videoId, it.album, it.year, it.genre) }, tried, System.currentTimeMillis())
         val byId = rows.associateBy { it.id }
-        var changed = 0
+        var checked = 0
         for (b in batch) {
             val t = byId[b.id] ?: continue
             try {
-                if (enrichStored(t)) changed++
+                enrichStored(t); checked++
                 sp.edit().putLong("t_${t.videoId}", System.currentTimeMillis()).apply()
             } catch (e: CancellationException) { throw e } catch (e: NetBlocked) { break } catch (e: Exception) { }
             delay(1500)
         }
-        return changed
+        return checked
     }
 }
