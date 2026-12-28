@@ -257,3 +257,16 @@ fun apkHostAllowed(url: String, repo: String): Boolean {
 
 /** ¿Hay que avisar «Arcadia se actualizó»? Solo si la actualización la pidió la propia app y la versión instalada ya es la esperada. */
 fun shouldAnnounceUpdate(expectedCode: Int, installedCode: Int): Boolean = expectedCode != 0 && installedCode >= expectedCode
+
+/**
+ * Texto claro para los errores que informa el instalador de Android (códigos de PackageInstaller):
+ * 2 = bloqueada por el sistema (Play Protect, instalador del fabricante, política del dispositivo), 4 = archivo inválido.
+ * Devuelve null si el código no tiene un texto propio.
+ */
+fun installFailureText(status: Int, message: String?): String? = when (status) {
+    2 -> "Tu celular bloqueó la instalación" + (message?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
+        ". No es un permiso que falte en Arcadia: lo decide el sistema (Play Protect o el instalador del fabricante, por ejemplo en Xiaomi). " +
+        "Probá permitir instalar desde Arcadia, apagar un momento «Analizar apps» de Play Protect, o instalar el APK desde la página de descargas."
+    4 -> "Android dice que el archivo descargado no es un APK válido. Se va a volver a bajar; si sigue igual, instalalo desde la página de descargas."
+    else -> null
+}

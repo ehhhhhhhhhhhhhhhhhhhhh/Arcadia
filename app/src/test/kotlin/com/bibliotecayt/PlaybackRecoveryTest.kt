@@ -96,4 +96,20 @@ class PlaybackRecoveryTest {
         assertFalse(shouldResetAttempts(HEALTHY_PLAY_MS - 1))
         assertTrue(shouldResetAttempts(HEALTHY_PLAY_MS))
     }
+
+    @Test fun botWallStopsWithoutRetryLoopAndRestrictedSkips() {
+        for (n in 1..5) {
+            val d = step(FailKind.BLOCKED, n)
+            assertEquals("intento $n", RecoverAction.STOP, d.action)
+            assertTrue(d.message!!.contains("verificación"))
+        }
+        assertEquals(RecoverAction.SKIP_NEXT, recoverStep(FailKind.RESTRICTED, 1, 3, true, true, true, "x").action)
+        assertEquals(RecoverAction.STOP, recoverStep(FailKind.RESTRICTED, 1, 3, true, false, true, "x").action)
+    }
+
+    @Test fun watchdogNeverCutsAResolutionThatIsStillWithinTheResolverBudget() {
+        // el resolvedor se rinde solo a los 150 s: el vigilante debe esperar más que eso (antes cortaba a los 110 s y reiniciaba todo)
+        assertTrue(RESOLVE_LIMIT_MS > ResolvePlan.deadlineMs(EngineMode.YTDLP) + 10_000L)
+        assertEquals(StallVerdict.KEEP_WAITING, stallVerdict(ResolvePlan.deadlineMs(EngineMode.YTDLP), ResolvePlan.deadlineMs(EngineMode.YTDLP), true, true, false))
+    }
 }

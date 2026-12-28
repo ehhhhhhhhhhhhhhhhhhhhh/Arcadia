@@ -74,3 +74,14 @@ fun shouldAutoFetch(enabled: Boolean, hasLyrics: Boolean, netAllowed: Boolean, l
     if (!enabled || hasLyrics || !netAllowed) return false
     return lastTryMs == null || now < lastTryMs || now - lastTryMs >= LYRICS_RETRY_MS
 }
+
+/** Lo que muestra el widget «Letra»: la línea que suena, la que sigue y su índice (-1 si no hay letra sincronizada). */
+data class WidgetLyric(val current: String, val next: String, val index: Int)
+
+/** Una línea vacía (pausa instrumental) se muestra como «♪». Sin letra sincronizada no se inventa nada: índice -1 y textos vacíos. */
+fun widgetLyric(rows: List<LyricRow>, posMs: Long): WidgetLyric {
+    if (!lyricsAreSynced(rows)) return WidgetLyric("", "", -1)
+    fun shown(i: Int) = rows.getOrNull(i)?.text?.trim()?.ifEmpty { "♪" } ?: ""
+    val i = currentLyricIndex(rows, posMs)
+    return if (i < 0) WidgetLyric("♪", shown(0), -2) else WidgetLyric(shown(i), shown(i + 1), i)
+}

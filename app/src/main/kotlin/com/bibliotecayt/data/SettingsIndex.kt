@@ -119,6 +119,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     // ---- Navegación
     add(e("nav", "Diseño de la barra inferior", "Diseño", "Compacta, actual o flotante", "barra inferior navegacion compacta flotante moderna clasica botones"))
     add(e("nav", "Diseño de la barra inferior", "Velocidad de las animaciones", "De sin animaciones a lentas", "animacion transicion rapido lento fluidez efecto movimiento reducir"))
+    add(e("nav", "Diseño de la barra inferior", "Animación al marcar ❤️ y agregar a la cola", "Un rebote breve de confirmación", "animacion corazon favorito cola agregar rebote confirmacion pop"))
     add(e("nav", "Diseño de la barra inferior", "Animación de entrada", "El logo se enciende y se acerca al abrir la app", "animacion entrada inicio logo splash arranque abrir intro barras"))
     add(e("nav", "Estilo del menú", "Menú", "Una pestaña por sección o Biblioteca tradicional", "tradicional pestanas biblioteca secciones clasico estilo"))
     add(e("nav", "Estilo del menú", "Deslizar para cambiar de pestaña", "Con el dedo hacia los costados", "swipe gesto costados dedo deslizar spotify"))
@@ -165,6 +166,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     // ---- Canciones: filas, datos y menú
     add(e("songs", "Filas de la lista", "Miniatura en las filas", "", "portada imagen foto caratula cover icono pequena"))
     add(e("songs", "Filas de la lista", "Nombre del álbum en las filas", "", "disco album fila"))
+    add(e("songs", "Filas de la lista", "Tocar artista o álbum en las filas", "Abre su pantalla", "artista album tocar enlace ir fila link"))
     add(e("songs", "Filas de la lista", "Efecto de canción sonando", "Barras animadas, ruedita al cargar y fila resaltada", "sonando reproduciendo animacion ecualizador barras ahora efecto fila resaltar cargando"))
     add(e("songs", "Filas de la lista", "Duración en las filas", "", "tiempo minutos fila"))
     add(e("songs", "Filas de la lista", "Año en las filas", "", "fecha lanzamiento fila"))
@@ -204,6 +206,10 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("lyrics", "Buscar todas", "Borrar todas las letras", "Incluye las que escribiste", "eliminar lyrics limpiar"))
 
     // ---- Reproductor
+    add(e("player", "Entre canciones", "Transición entre canciones", "Normal, sin pausas o con fundido", "sin pausas gapless crossfade fundido silencio transicion espacios vacios entre canciones"))
+    add(e("player", "Entre canciones", "Duración del fundido", "Segundos de fundido entre canciones", "fundido crossfade segundos duracion transicion"))
+    add(e("player", "Entre canciones", "Normalizar el volumen", "Todas las canciones suenan parecido", "normalizacion volumen nivel parejo loudness replaygain"))
+    add(e("player", "Pantalla del reproductor", "Fondo animado", "Los colores de la portada se mueven despacio mientras suena", "fondo animado movimiento colores portada bateria"))
     add(e("player", "Pantalla del reproductor", "Fondo del reproductor", "Cómo cambia el color al cambiar de canción", "color portada degradado transicion suave instantaneo fijo estatico brusco cambio fondo"))
     add(e("player", "Pantalla del reproductor", "Color de fondo", "Mezcla, tono predominante o bordes", "color fondo portada mezcla predominante dominante bordes luz degradado brillo imagen tono"))
     add(e("player", "Pantalla del reproductor", "Intensidad del brillo de los bordes", "De 30 a 100 %", "bordes luz brillo intensidad fondo portada color"))
@@ -220,6 +226,7 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("player", "Mini reproductor", "Barra de progreso", "Apagada ahorra batería", "mini progreso barra bateria"))
 
     // ---- Cola y audio
+    add(e("queue", "Al pausar", "Bajar el volumen de a poco al pausar", "Un fundido corto en vez de cortar el sonido", "pausa fundido fade volumen gradual suave"))
     add(e("queue", "Cola", "Cola infinita", "Siempre, solo en la nube o desactivada", "autoplay siguientes parecidas radio automatica agregar"))
     add(e("queue", "Cola", "Límite de canciones en la cola", "Sin límite a 500", "maximo cantidad cola"))
     add(e("queue", "Cola", "Tocar una canción reproduce toda la lista", "Apagado: suena solo esa canción", "lista reproducir cola toque"))
@@ -297,6 +304,8 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     add(e("widgets", "Agregar a la pantalla de inicio", "Widget grande", "", "widget pantalla inicio agregar anadir"))
     add(e("widgets", "Agregar a la pantalla de inicio", "Widget mini", "Portada, play y siguiente", "widget pantalla inicio agregar anadir mini pequeño"))
     add(e("widgets", "Agregar a la pantalla de inicio", "Widget portada", "Portada grande con el título y play", "widget pantalla inicio agregar anadir portada caratula cuadrado"))
+    add(e("widgets", "Agregar a la pantalla de inicio", "Widget letra", "Portada grande y letra sincronizada", "widget letra sincronizada bloqueo pantalla bloqueada lockscreen karaoke portada"))
+    add(e("widgets", "Agregar a la pantalla de inicio", "Letra en el widget «Letra»", "Muestra la línea de la letra que suena", "widget letra sincronizada bloqueo actualizar"))
 
     // ---- Notificación y segundo plano
     add(e("bg", "Notificación del reproductor", "Permiso de notificaciones", "Si falta, no se ve el control", "aviso permiso notificacion control reproduccion"))

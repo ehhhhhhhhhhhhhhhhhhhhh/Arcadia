@@ -21,6 +21,7 @@ import com.bibliotecayt.data.InnerTube
 import com.bibliotecayt.data.Meta
 import com.bibliotecayt.data.NetFeature
 import com.bibliotecayt.data.fetchMeta
+import com.bibliotecayt.data.friendlyLinkError
 import com.bibliotecayt.data.videoIdOf
 import com.bibliotecayt.download.DlJob
 import com.bibliotecayt.download.DownloadManager
@@ -90,7 +91,7 @@ fun DownloadSheet(url: String, onDismiss: () -> Unit) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            error = e.message?.trim()?.takeLast(300) ?: "No se pudo leer el link"
+            error = friendlyLinkError(e.message)
         }
     }
 

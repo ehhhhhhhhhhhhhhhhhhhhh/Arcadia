@@ -2,6 +2,7 @@ package com.bibliotecayt.data
 
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import com.bibliotecayt.player.StreamResolver
 import org.json.JSONObject
 
 data class Meta(
@@ -24,12 +25,28 @@ private fun JSONObject.str(k: String): String? =
 
 /** Alternativa lenta (yt-dlp): para sitios que no son YouTube o si InnerTube falla. */
 fun fetchMeta(url: String): Meta {
-    val req = YoutubeDLRequest(url)
-    req.addOption("--dump-single-json")
-    req.addOption("--no-playlist")
-    req.addOption("--no-warnings")
-    req.addOption("--socket-timeout", "20")
-    val out = YoutubeDL.getInstance().execute(req).out
+    // Mismos clientes, motor JavaScript y caché que el reproductor; si YouTube pide verificación anti-bot se prueba el siguiente (máx. 3).
+    var out = ""
+    var lastError: Throwable? = null
+    for (client in StreamResolver.clientsForTools()) {
+        val req = YoutubeDLRequest(url)
+        req.addOption("--dump-single-json")
+        req.addOption("--no-playlist")
+        req.addOption("--no-warnings")
+        req.addOption("--socket-timeout", "20")
+        StreamResolver.applyToolOptions(req, client)
+        try {
+            out = YoutubeDL.getInstance().execute(req).out
+            StreamResolver.toolClientResult(client, true)
+            lastError = null
+            break
+        } catch (e: Exception) {
+            lastError = e
+            if (!looksLikeBotWall(e.message)) break          // otro tipo de error: otro cliente no lo arregla
+            StreamResolver.toolClientResult(client, false)
+        }
+    }
+    lastError?.let { throw it }
     val s = out.indexOf('{')
     val e = out.lastIndexOf('}')
     require(s >= 0 && e > s) { "yt-dlp no devolvió datos del video" }

@@ -1,7 +1,9 @@
 package com.bibliotecayt.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -10,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bibliotecayt.App
@@ -39,7 +42,7 @@ fun AlbumScreen(key: String, onBack: () -> Unit) {
     var showAll by remember(key) { mutableStateOf(false) }
     var dlg by remember { mutableIntStateOf(0) }
     val sel = remember { Selection() }
-    BackHandler(sel.active) { sel.clear() }
+    BackHandler(sel.active && !PlayerUi.open) { sel.clear() }
 
     val local: Album? = remember(albums, page, key) {
         val list = albums ?: return@remember null
@@ -116,13 +119,17 @@ fun AlbumScreen(key: String, onBack: () -> Unit) {
                     onShuffle = { if (playable.isNotEmpty()) playList(playable, 0, true) }) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (artist.isNotBlank()) AssistChip(
-                            onClick = { Nav.openArtist(norm(artist)) },
-                            label = { Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = { Icon(Icons.Default.Person, null, Modifier.size(18.dp)) }
-                        )
-                        FilledTonalIconButton(onClick = { scope.launch { Catalog.toggleFavAlbum(name, artist, cover, editionId, setOfNotNull(local?.key)) } }) {
-                            Icon(if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (isFav) "Quitar el álbum de favoritos" else "Álbum favorito")
+                        if (artist.isNotBlank()) Row(
+                            Modifier.clip(RoundedCornerShape(8.dp)).clickable { Nav.openArtist(norm(artist)) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Person, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(4.dp))
+                            Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = { scope.launch { Catalog.toggleFavAlbum(name, artist, cover, editionId, setOfNotNull(local?.key)) } }, Modifier.size(36.dp)) {
+                            Icon(if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (isFav) "Quitar el álbum de favoritos" else "Álbum favorito",
+                                Modifier.size(22.dp), tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     DownloadStatus(playable)
@@ -201,10 +208,10 @@ fun openAlbumByName(name: String, artist: String) {
             if (known != null) { Nav.openRemoteAlbum(known.browseId); return@launch }
             toast("Buscando el álbum…")
             val p = Catalog.completeAlbum(name, artist)
-            if (p != null) Nav.openRemoteAlbum(p.browseId) else toast("No encontré este álbum en YouTube Music")
+            if (p != null) Nav.openRemoteAlbum(p.browseId) else { Nav.fromPlayer = false; toast("No encontré este álbum en YouTube Music") }
         } catch (e: CancellationException) { throw e }
-        catch (e: NetBlocked) { toast(e.message ?: "Conexión no permitida por el modo de consumo") }
-        catch (e: Exception) { toast("No se pudo buscar el álbum. Probá de nuevo con conexión.") }
+        catch (e: NetBlocked) { Nav.fromPlayer = false; toast(e.message ?: "Conexión no permitida por el modo de consumo") }
+        catch (e: Exception) { Nav.fromPlayer = false; toast("No se pudo buscar el álbum. Probá de nuevo con conexión.") }
     }
 }
 

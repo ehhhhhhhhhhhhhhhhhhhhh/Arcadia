@@ -88,9 +88,13 @@ fun DetailHeader(
             textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(subtitle, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onPlay) { Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Reproducir") }
-            OutlinedButton(onClick = onShuffle) { Icon(Icons.Default.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Aleatorio") }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(onClick = onPlay, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp), modifier = Modifier.height(36.dp)) {
+                Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Reproducir", style = MaterialTheme.typography.labelLarge)
+            }
+            OutlinedButton(onClick = onShuffle, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp), modifier = Modifier.height(36.dp)) {
+                Icon(Icons.Default.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Aleatorio", style = MaterialTheme.typography.labelLarge)
+            }
         }
         extra()
     }
@@ -103,15 +107,16 @@ fun DownloadStatus(songs: List<LibSong>) {
     val saved by Saved.ids.collectAsState()
     val have = songs.count { it.downloaded || it.videoId in saved }
     if (have == songs.size) {
-        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.CheckCircle, null, Modifier.size(18.dp), tint = DownloadBlue)
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp), tint = DownloadBlue)
             Text("  Descargada", color = DownloadBlue, style = MaterialTheme.typography.labelLarge)
         }
-    } else Column(Modifier.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        OutlinedButton(onClick = { Playlists.downloadMissingSongs(songs) }) {
-            Icon(Icons.Default.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Descargar ${songs.size - have} que faltan")
+    } else Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { Playlists.downloadMissingSongs(songs) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
+            Icon(Icons.Default.Download, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+            Text("Descargar ${songs.size - have} que faltan", style = MaterialTheme.typography.labelMedium)
         }
-        Text("$have de ${songs.size} descargadas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("· $have de ${songs.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -211,7 +216,7 @@ fun SongsTab() {
     var more by remember { mutableStateOf(false) }
     var seed by remember { mutableLongStateOf(System.nanoTime()) }
     val sel = remember { Selection() }
-    BackHandler(sel.active) { sel.clear() }
+    BackHandler(sel.active && !PlayerUi.open) { sel.clear() }
     val spec = SortSpec(SortKey.of(s.sortKey), s.sortAsc, s.sortSymbols)
 
     val list by produceState(emptyList<LibSong>(), lib, played, q, spec, seed) {
@@ -327,7 +332,7 @@ private fun buildAlbumEntries(lib: List<Album>, favs: List<FavAlbum>, played: Ma
 @Composable
 fun AlbumsTab() {
     val ak = UiState.albumKey
-    BackHandler(ak != null) { Nav.backFromAlbum() }
+    BackHandler(ak != null && !PlayerUi.open) { Nav.backFromAlbum() }
     if (ak != null) AlbumScreen(ak) { Nav.backFromAlbum() } else AlbumsGrid()
 }
 
@@ -534,12 +539,12 @@ private fun EditAlbumDialog(a: Album, onDismiss: () -> Unit) {
 @Composable
 fun ArtistsTab() {
     val ak = UiState.artistKey
-    BackHandler(ak != null) { UiState.artistKey = null }
+    BackHandler(ak != null && !PlayerUi.open) { Nav.backFromArtist() }
     when {
         ak == null -> ArtistsList()
         // perfil completo (foto, biografía, discografía) si está activado; los artistas de la nube siempre usan el perfil
-        App.settings.artistProfiles || ak.startsWith("ya:") -> ArtistScreen(ak) { UiState.artistKey = null }
-        else -> ArtistDetail(ak) { UiState.artistKey = null }
+        App.settings.artistProfiles || ak.startsWith("ya:") -> ArtistScreen(ak) { Nav.backFromArtist() }
+        else -> ArtistDetail(ak) { Nav.backFromArtist() }
     }
 }
 
@@ -679,7 +684,7 @@ fun ArtistDetail(key: String, onBack: () -> Unit) {
     val mine = remember(albums, key) { (albums ?: emptyList()).filter { it.key.startsWith(key + "\u0001") && it.raw.isNotBlank() } }
     var dlg by remember { mutableIntStateOf(0) }
     val sel = remember { Selection() }
-    BackHandler(sel.active) { sel.clear() }
+    BackHandler(sel.active && !PlayerUi.open) { sel.clear() }
     val photos by ArtistPhotos.all.collectAsState()
     val photo = realArtistPhoto(photos[key], photos[norm(a.name)])
     LaunchedEffect(a.name) { ArtistPhotos.seed(); if (photo == null) ArtistPhotos.request(a.name) }
@@ -742,7 +747,7 @@ private fun virtualSongs(id: Long, lib: List<LibSong>, played: Map<String, Playe
 @Composable
 fun ListsTab() {
     val pid = UiState.playlistId
-    BackHandler(pid != null) { UiState.playlistId = null }
+    BackHandler(pid != null && !PlayerUi.open) { Nav.backFromList() }
     if (pid != null) ListDetail(pid) { UiState.playlistId = null } else ListsHome()
 }
 
@@ -947,7 +952,7 @@ private fun UserListDetail(id: Long, onBack: () -> Unit) {
     val songs = order.map { libOf(it, byVid) }
     var dlg by remember { mutableIntStateOf(0) }
     val sel = remember { Selection() }
-    BackHandler(sel.active) { sel.clear() }
+    BackHandler(sel.active && !PlayerUi.open) { sel.clear() }
 
     Column(Modifier.fillMaxSize()) {
         if (sel.active) SelectionBar(sel, songs, inList = id)
@@ -990,7 +995,7 @@ private fun VirtualListDetail(id: Long, onBack: () -> Unit) {
     var wrapped by remember { mutableStateOf(false) }
     var dlg by remember { mutableIntStateOf(0) }
     val sel = remember { Selection() }
-    BackHandler(sel.active) { sel.clear() }
+    BackHandler(sel.active && !PlayerUi.open) { sel.clear() }
 
     val log by produceState(emptyList<PlayLog>(), id, period, played) {
         value = if (id == SYS_MOST_PLAYED && period != Period.ALL)

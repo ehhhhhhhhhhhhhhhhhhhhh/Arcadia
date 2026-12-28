@@ -79,4 +79,22 @@ class LyricsAutoTest {
         org.junit.Assert.assertTrue(shouldAutoFetch(true, false, true, now - LYRICS_RETRY_MS, now))
         org.junit.Assert.assertTrue(shouldAutoFetch(true, false, true, now + 5000, now))      // reloj atrás
     }
+
+    @Test fun widgetShowsCurrentAndNextLine() {
+        val rows = listOf(LyricRow(1000, "Uno"), LyricRow(5000, ""), LyricRow(9000, "Tres"))
+        assertEquals(WidgetLyric("Uno", "♪", 0), widgetLyric(rows, 2000))
+        assertEquals(WidgetLyric("♪", "Tres", 1), widgetLyric(rows, 6000))
+        assertEquals(WidgetLyric("Tres", "", 2), widgetLyric(rows, 12000))
+    }
+
+    @Test fun widgetBeforeTheFirstLineAnnouncesIt() {
+        val rows = listOf(LyricRow(4000, "Uno"), LyricRow(8000, "Dos"))
+        val w = widgetLyric(rows, 500)
+        assertEquals("♪", w.current); assertEquals("Uno", w.next); assertEquals(-2, w.index)
+    }
+
+    @Test fun widgetWithoutSyncedLyricsShowsNothing() {
+        assertEquals(WidgetLyric("", "", -1), widgetLyric(listOf(LyricRow(null, "a"), LyricRow(null, "b")), 1000))
+        assertEquals(WidgetLyric("", "", -1), widgetLyric(emptyList(), 1000))
+    }
 }

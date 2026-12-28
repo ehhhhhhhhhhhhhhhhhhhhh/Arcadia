@@ -248,9 +248,9 @@ fun ytdlpOptions(quality: String, cacheDir: String): List<Pair<String, String?>>
     "--extractor-retries" to "1",
     "--cache-dir" to cacheDir,
     "-f" to when (quality) {
-        "low" -> "worstaudio[ext=m4a]/worstaudio"
-        "normal" -> "bestaudio[abr<=130][ext=m4a]/bestaudio[abr<=130]/bestaudio[ext=m4a]/bestaudio"
-        else -> "bestaudio[ext=m4a]/bestaudio"
+        "low" -> "worstaudio[ext=m4a]/worstaudio/worst[acodec!=none]"
+        "normal" -> "bestaudio[abr<=130][ext=m4a]/bestaudio[abr<=130]/bestaudio[ext=m4a]/bestaudio/best[acodec!=none]"
+        else -> "bestaudio[ext=m4a]/bestaudio/best[acodec!=none]"
     },
 )
 
@@ -260,16 +260,20 @@ fun ytdlpOptions(quality: String, cacheDir: String): List<Pair<String, String?>>
  *  - YTDLP_ALT:    otro cliente de YouTube que no depende del desafío de JavaScript (los nombres que el yt-dlp instalado no conozca se ignoran).
  *  - YTDLP_COMPAT: otro formato: prefiere el contenedor contrario y acepta cualquier audio (incluido un video con audio).
  */
-const val YT_ALT_CLIENTS = "youtube:player_client=android_vr,web_embedded,tv"      // sin PO Token según la guía de yt-dlp (tv_simply lo exige)
-
-/** [client] = cliente elegido por la medición; solo lo usa el peldaño normal (los de respaldo siguen con su propia configuración). */
+/**
+ * Opciones por peldaño. El CLIENTE de YouTube ya no es fijo por peldaño: lo decide la salud de cada cliente (ver [rungClients]) y cada
+ * peldaño usa el mejor que todavía no falló; el peldaño COMPAT además cambia el formato. «default» = los clientes que trae yt-dlp.
+ */
 fun ytdlpOptionsFor(s: Strategy, quality: String, cacheDir: String, client: String? = null): List<Pair<String, String?>> {
     val base = ytdlpOptions(quality, cacheDir)
-    return when (s) {
-        Strategy.YTDLP_ALT -> base + ("--extractor-args" to YT_ALT_CLIENTS)
-        Strategy.YTDLP_COMPAT -> base.filter { it.first != "-f" } + ("-f" to "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best[acodec!=none]")
-        else -> if (validClient(client)) base + ("--extractor-args" to clientArg(client!!)) else base
-    }
+    val withFormat = if (s == Strategy.YTDLP_COMPAT) base.filter { it.first != "-f" } + ("-f" to "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best[acodec!=none]") else base
+    return if (client != null && client != "default" && validClient(client)) withFormat + ("--extractor-args" to clientArg(client)) else withFormat
+}
+
+/** «Sign in to confirm you're not a bot»: YouTube sospecha de la conexión (no es una falla de la app ni un video concreto). */
+fun looksLikeBotWall(message: String?): Boolean {
+    val m = message?.lowercase() ?: return false
+    return "not a bot" in m || "confirm you’re not" in m || "confirm you're not" in m
 }
 
 /** ¿El mensaje de yt-dlp apunta a una restricción de YouTube (inicio de sesión, bot, edad, región)? */
@@ -312,4 +316,16 @@ fun aheadIds(mediaIds: List<String>, currentIndex: Int, count: Int, isReady: (St
         if (id.length == 11 && id !in out && !isReady(id)) out.add(id)
     }
     return out
+}
+
+/** Texto para el usuario cuando no se puede leer un link: sin la parrafada técnica de yt-dlp (que se corta y no se entiende). */
+fun friendlyLinkError(raw: String?): String {
+    val m = raw?.trim().orEmpty()
+    return when {
+        looksLikeBotWall(m) ->
+            "YouTube pidió verificar que no sos un robot para este video. No hace falta iniciar sesión: probá de nuevo en un rato, con otra red (Wi‑Fi o datos) o desde Ajustes → Mantenimiento → Medir y optimizar yt-dlp."
+        looksLikeAuthWall(m) -> "Este video tiene restricciones (privado, con edad mínima o no disponible en tu región)."
+        m.isBlank() -> "No se pudo leer el link."
+        else -> m.lineSequence().firstOrNull { it.isNotBlank() }?.removePrefix("ERROR:")?.trim()?.take(220) ?: "No se pudo leer el link."
+    }
 }

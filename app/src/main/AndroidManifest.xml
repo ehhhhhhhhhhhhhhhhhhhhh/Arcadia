@@ -96,6 +96,10 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_cover_info" />
         </receiver>
+        <receiver android:name=".widget.LyricsWidget" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_lyrics_info" />
+        </receiver>
         <receiver android:name=".widget.WidgetReceiver" android:exported="false" />
 
         <!-- Resultado de la instalación de una actualización de Arcadia (lo manda el instalador de Android) -->

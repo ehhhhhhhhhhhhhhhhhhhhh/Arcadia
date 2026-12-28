@@ -32,7 +32,7 @@ object Playlists {
     /** ♥: agrega o quita de Favoritas. */
     suspend fun toggleLike(r: Remote) {
         if (r.id in Store.likedIds.value) { dao.removeSong(FAV_ID, r.id); SavedAlbums.onSongUnliked(r.album, r.artist, r.id) }
-        else { addSongs(FAV_ID, listOf(r.toSong())); AlbumAuto.onSaved(r.album, r.artist); SavedAlbums.trigger(SaveTrigger.SONG_LIKED, r.album, r.artist, r.thumb) }
+        else { Feedback.pop(Feedback.Kind.HEART); addSongs(FAV_ID, listOf(r.toSong())); AlbumAuto.onSaved(r.album, r.artist); SavedAlbums.trigger(SaveTrigger.SONG_LIKED, r.album, r.artist, r.thumb) }
     }
 
     suspend fun reorderSongs(pid: Long, vids: List<String>) {
@@ -50,14 +50,27 @@ object Playlists {
         addSongs(id, songs)
     }
 
-    suspend fun delete(id: Long) {
+    /** Elimina la lista (con aviso para deshacer: vuelve con el mismo orden y las mismas canciones). */
+    suspend fun delete(id: Long, undo: Boolean = true) {
+        val pl = if (undo) dao.playlistsOnce().firstOrNull { it.id == id } else null
+        val songs = if (pl != null) dao.songsOnce().filter { it.playlistId == id } else emptyList()
         dao.clearPlaylist(id)
         dao.deletePlaylist(id)
+        if (pl != null) Undo.offer("Se eliminó la lista «${pl.name}»") {
+            dao.insertPlaylistIgnore(pl)
+            songs.forEach { dao.addSong(it) }
+        }
     }
 
-    /** Saca canciones de UNA lista (no borra archivos ni las saca de otras listas). */
-    suspend fun removeFrom(pid: Long, vids: Collection<String>) {
+    /** Saca canciones de UNA lista (no borra archivos ni las saca de otras listas). Deja un aviso para deshacer. */
+    suspend fun removeFrom(pid: Long, vids: Collection<String>, undo: Boolean = true) {
+        val set = vids.toSet()
+        val gone = if (undo && set.isNotEmpty()) dao.songsOnce().filter { it.playlistId == pid && it.videoId in set } else emptyList()
         vids.toList().chunked(500).forEach { dao.removeSongs(pid, it) }
+        if (gone.isNotEmpty()) {
+            val name = dao.playlistsOnce().firstOrNull { it.id == pid }?.name?.takeIf { pid != FAV_ID } ?: if (pid == FAV_ID) "Favoritas" else null
+            Undo.offer(removedSongsMessage(gone.size, name)) { gone.forEach { dao.addSong(it) } }
+        }
     }
 
     /** Descarga solo las canciones que todavía no están en el celular. */

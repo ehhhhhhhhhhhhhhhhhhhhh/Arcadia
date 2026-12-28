@@ -60,7 +60,7 @@ class EnginePlanTest {
         val base = ytdlpOptionsFor(Strategy.YTDLP, "best", "/c")
         val alt = ytdlpOptionsFor(Strategy.YTDLP_ALT, "best", "/c")
         val compat = ytdlpOptionsFor(Strategy.YTDLP_COMPAT, "best", "/c")
-        assertTrue(alt.any { it.first == "--extractor-args" })
+        assertFalse(alt.any { it.first == "--extractor-args" })      // sin cliente indicado = los de yt-dlp (el cliente lo decide la salud de cada uno)
         assertFalse(base.any { it.first == "--extractor-args" })
         assertTrue(base.any { it.first == "--cache-dir" })
         assertTrue(compat.any { it.first == "-f" && it.second != base.first { o -> o.first == "-f" }.second })

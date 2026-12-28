@@ -63,6 +63,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Reproduce en segundo plano. Tocar la notificación abre la app; incluye botón ♥ y recuperación automática de trabas. */
@@ -129,7 +130,7 @@ class PlaybackService : MediaSessionService() {
         val bp = com.bibliotecayt.data.bufferPlan(progressive = NetPolicy.allowed(NetFeature.PREFETCH))
         val load = DefaultLoadControl.Builder().setBufferDurationsMs(bp.minMs, bp.maxMs, bp.startMs, bp.rebufferMs).build()
 
-        player = ExoPlayer.Builder(this)
+        player = ExoPlayer.Builder(this, ArcadiaRenderers(this))
             .setLoadControl(load)
             .setMediaSourceFactory(DefaultMediaSourceFactory(router))
             .setAudioAttributes(attrs(), App.settings.audioFocus)
@@ -260,6 +261,26 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        // Widget «Letra» (portada + línea que suena): solo trabaja si hay uno colocado y suena algo
+        scope.launch {
+            while (true) {
+                if (player.isPlaying && com.bibliotecayt.widget.LyricsWidgets.active(this@PlaybackService)) {
+                    com.bibliotecayt.widget.LyricsWidgets.tick(this@PlaybackService, player); delay(500)
+                } else delay(2500)
+            }
+        }
+        // Entre canciones: «sin pausas» recorta silencios largos; el fundido y la normalización los aplica la etapa de volumen (GainProcessor)
+        scope.launch { snapshotFlow { App.settings.transition }.collect { player.setSkipSilenceEnabled(com.bibliotecayt.data.TransitionMode.trimSilence(it)) } }
+        scope.launch { snapshotFlow { App.settings.normalizeVolume }.collect { GainBus.normalize = it } }
+        scope.launch {
+            while (true) {
+                val fadeMs = com.bibliotecayt.data.TransitionMode.fadeMs(App.settings.transition, App.settings.fadeSec)
+                if (fadeMs > 0L && player.isPlaying) {
+                    GainBus.edge = com.bibliotecayt.data.edgeFade(player.currentPosition, player.duration.takeIf { it > 0 } ?: 0L, fadeMs)
+                    delay(120)
+                } else { GainBus.edge = 1f; delay(1000) }
+            }
+        }
         PlaybackStatus.retryHook = { handler.post { manualRetry() } }
         scope.launch { snapshotFlow { App.settings.pauseOnUnplug }.collect { player.setHandleAudioBecomingNoisy(it) } }
         scope.launch { snapshotFlow { App.settings.audioFocus }.collect { player.setAudioAttributes(attrs(), it) } }

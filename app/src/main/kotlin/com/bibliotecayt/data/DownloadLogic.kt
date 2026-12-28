@@ -15,13 +15,16 @@ data class Validation(val ok: Boolean, val reason: String = "")
  * [expectedSec] = duración esperada según el catálogo (0 si no se sabe).
  * Se rechaza lo vacío, lo ilegible y lo que quedó cortado; lo que no se puede comprobar (sin duración esperada) se acepta.
  */
-fun validateDownload(sizeBytes: Long, actualSec: Double?, expectedSec: Long, minBytes: Long = 8_000): Validation {
+fun validateDownload(sizeBytes: Long, actualSec: Double?, expectedSec: Long, minBytes: Long = minBytesFor(expectedSec)): Validation {
+    // Un video MUY corto pesa muy poco (2 s de audio ≈ 30 KB) y la duración puede no leerse: con umbrales fijos se descartaban descargas buenas.
+    val short = expectedSec in 1..60
     if (sizeBytes < minBytes) return Validation(false, "El archivo quedó vacío o incompleto")
     if (actualSec == null) {
         // no se pudo leer la duración: con un tamaño razonable se da por bueno (puede ser un formato que el celular no analiza)
-        return if (sizeBytes >= 50_000) Validation(true) else Validation(false, "No se pudo leer el archivo")
+        val enough = if (short) max(3_000L, expectedSec * 2_500L) else 50_000L
+        return if (sizeBytes >= enough) Validation(true) else Validation(false, "No se pudo leer el archivo")
     }
-    if (actualSec < 1.0) return Validation(false, "El archivo no tiene audio")
+    if (actualSec < (if (expectedSec in 1..2) 0.3 else 1.0)) return Validation(false, "El archivo no tiene audio")
     if (expectedSec > 0) {
         val low = expectedSec - max(5.0, expectedSec * 0.12)
         val high = expectedSec + max(30.0, expectedSec * 0.5)
@@ -30,6 +33,9 @@ fun validateDownload(sizeBytes: Long, actualSec: Double?, expectedSec: Long, min
     }
     return Validation(true)
 }
+
+/** Tamaño mínimo creíble: 8 KB en general; en un video corto, ~1 KB por segundo esperado (nunca menos de 1,5 KB). */
+fun minBytesFor(expectedSec: Long): Long = if (expectedSec in 1..60) max(1_500L, expectedSec * 1_000L) else 8_000L
 
 private val PERMANENT = listOf(
     "video unavailable", "private video", "sign in", "age-restricted", "age restricted", "confirm your age", "copyright",

@@ -18,7 +18,9 @@ fun StorageDialog(onDismiss: () -> Unit) {
     var thumbs by remember { mutableStateOf(true) }
     var media by remember { mutableStateOf(false) }       // por prudencia, los archivos sueltos NO vienen tildados
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { report = Storage.scan() }
+    var stale by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var dropStale by remember { mutableStateOf(false) }      // nunca viene tildado: se borran archivos del celular
+    LaunchedEffect(Unit) { report = Storage.scan(); stale = staleTracks() }
 
     @Composable fun line(on: Boolean, set: (Boolean) -> Unit, title: String, sub: String, enabled: Boolean) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -39,12 +41,18 @@ fun StorageDialog(onDismiss: () -> Unit) {
                 line(tmp, { tmp = it }, "Restos de descargas interrumpidas", fmtSize(r.tmpBytes), r.tmpBytes > 0)
                 line(cache, { cache = it }, "Caché de audio (canciones escuchadas en la nube)", fmtSize(r.streamCacheBytes) + " · se vuelve a llenar al escuchar", r.streamCacheBytes > 0)
                 line(thumbs, { thumbs = it }, "Portadas que ninguna canción usa", "${r.orphanThumbs.size} archivo(s) · ${fmtSize(totalSize(r.orphanThumbs))}", r.orphanThumbs.isNotEmpty())
+                line(dropStale, { dropStale = it }, "Descargas que no escuchás hace más de ${STALE_DAYS / 30} meses",
+                    "${stale.size} canción(es) · ${fmtSize(stale.sumOf { it.sizeBytes })} · no incluye favoritas; se borran del celular", stale.isNotEmpty())
                 line(media, { media = it }, "Audios o videos que no están en tu biblioteca", "${r.orphanMedia.size} archivo(s) · ${fmtSize(totalSize(r.orphanMedia))} · revisalo: se borran del celular", r.orphanMedia.isNotEmpty())
             }
         },
         confirmButton = {
             TextButton(enabled = r != null, onClick = {
-                scope.launch { val f = Storage.clean(r!!, tmp, cache, thumbs, media); toast("Listo: se liberaron ${fmtSize(f)}"); onDismiss() }
+                scope.launch {
+                    var f = Storage.clean(r!!, tmp, cache, thumbs, media)
+                    if (dropStale && stale.isNotEmpty()) { f += stale.sumOf { it.sizeBytes }; Library.deleteAll(stale) }
+                    toast("Listo: se liberaron ${fmtSize(f)}"); onDismiss()
+                }
             }) { Text("Limpiar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }

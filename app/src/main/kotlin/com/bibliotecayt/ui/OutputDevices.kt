@@ -16,11 +16,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-/** Botón del reproductor para ver por dónde sale el audio y cambiarlo (usa los paneles del sistema; no integra Cast/DLNA/Alexa por su cuenta). */
+/** Botón del reproductor para ver por dónde sale el audio y cambiarlo (abre el panel nativo del sistema; Arcadia no integra Cast/DLNA/Alexa por su cuenta: sin el SDK de Cast no se puede transmitir a un Nest Hub con su portada). */
 @Composable
 fun OutputDeviceButton(fg: Color) {
     var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) { Icon(Icons.Default.Cast, "Salida de audio", tint = fg) }
+    val ctx = LocalContext.current
+    // un toque: el panel nativo de Android con los dispositivos disponibles (Bluetooth, parlantes, Cast del sistema…). Si el teléfono no lo tiene, el diálogo de siempre.
+    IconButton(onClick = {
+        val ok = Build.VERSION.SDK_INT >= 29 && runCatching {
+            ctx.startActivity(Intent(Settings.Panel.ACTION_VOLUME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+        if (!ok) open = true
+    }) { Icon(Icons.Default.Cast, "Salida de audio", tint = fg) }
     if (open) OutputDialog { open = false }
 }
 

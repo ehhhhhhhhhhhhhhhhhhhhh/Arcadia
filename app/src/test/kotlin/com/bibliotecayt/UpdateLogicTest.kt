@@ -178,4 +178,10 @@ class UpdateLogicTest {
         assertFalse(shouldAnnounceUpdate(0, 12))      // actualizada desde otro lado (Play, adb…): no se avisa
         assertFalse(shouldAnnounceUpdate(12, 11))
     }
+
+    @Test fun installerFailuresHaveClearTexts() {
+        assertTrue(installFailureText(2, "INSTALL_FAILED_VERIFICATION_FAILURE")!!.contains("Play Protect"))
+        assertTrue(installFailureText(4, null)!!.contains("APK"))
+        assertEquals(null, installFailureText(6, "x"))
+    }
 }

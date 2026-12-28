@@ -353,7 +353,7 @@ fun AppRoot() {
     LaunchedEffect(keys) {
         val i = tabIndexOf(keys, resolveTabKey(keys, wanted, s.startTab))
         if (pager.currentPage != i) pager.scrollToPage(i)
-        snapshotFlow { pager.settledPage }.collect { p -> keys.getOrNull(p)?.let { if (it != wanted) { Haptics.fire("nav"); wanted = it } } }
+        snapshotFlow { pager.settledPage }.collect { p -> keys.getOrNull(p)?.let { if (it != wanted) { Haptics.fire("nav"); Nav.clearTrail(); wanted = it } } }
     }
 
     // pedidos de navegación de otras pantallas (tocar el artista, ir al álbum, mini reproductor…)
@@ -361,7 +361,8 @@ fun AppRoot() {
     LaunchedEffect(req) {
         if (req != null) {
             // cualquier navegación (ir al artista, al álbum…) cierra el reproductor superpuesto
-            if (req != "player" && PlayerUi.open) PlayerUi.open = false
+            if (req != "player" && PlayerUi.open && !Nav.keepPlayer) PlayerUi.open = false
+            Nav.keepPlayer = false
             tabs.firstOrNull { it.key == req }?.let { go(it, false) }
             Nav.request = null
         }
@@ -380,7 +381,7 @@ fun AppRoot() {
     BackHandler(enabled = !PlayerUi.open && current.key != backKey && keys.contains(backKey)) {
         tabs.firstOrNull { it.key == backKey }?.let { go(it, false) }
     }
-    LaunchedEffect(current.key) { s.lastTab = current.key }
+    LaunchedEffect(current.key) { s.lastTab = current.key; Nav.currentTab = current.key }
     var askStart by remember { mutableStateOf(s.startMode == "ask") }
 
     val swipeOk = s.swipeTabs && !(current == NavTab.SEARCH && UiState.searchMode == 1)
@@ -395,7 +396,7 @@ fun AppRoot() {
                 Column {
                     if (PlayerController.hasItem && current != NavTab.PLAYER) MiniPlayer { openPlayer() }
                     TabBar(tabs, shown) { t ->
-                        if (current == t) { if (s.tabTapReset) scope.launch { reselect(t) } } else go(t, true)
+                        if (current == t) { if (s.tabTapReset) { Nav.clearTrail(); scope.launch { reselect(t) } } } else { Nav.clearTrail(); go(t, true) }
                     }
                 }
             }) { pad ->
@@ -424,6 +425,8 @@ fun AppRoot() {
             video?.let { VideoPlayerScreen(it) { video = null } }
             PlayerOverlay()
             DeleteFileHost()
+            UndoHost()
+            FeedbackHost()
             UpdateHost()
             OnboardingHost()
             if (askStart) AlertDialog(

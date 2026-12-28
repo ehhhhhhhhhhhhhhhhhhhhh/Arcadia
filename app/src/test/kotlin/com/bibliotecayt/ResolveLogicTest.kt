@@ -189,4 +189,13 @@ class ResolveLogicTest {
         assertTrue(r.contains("2 bien")); assertTrue(r.contains("media 500 ms")); assertTrue(r.contains("HTTP 403"))
         ResolveStats.reset()
     }
+
+    @Test fun friendlyLinkErrorHidesTheBotWallEssay() {
+        val raw = "ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication. See https://github.com/yt-dlp/yt-dlp/wiki/FAQ"
+        val msg = friendlyLinkError(raw)
+        assertTrue("robot" in msg && "cookies" !in msg && msg.length < 260)
+        assertTrue(friendlyLinkError("ERROR: Private video. Sign in if you've been granted access").contains("restricciones"))
+        assertEquals("No se pudo leer el link.", friendlyLinkError("  "))
+        assertTrue(friendlyLinkError("ERROR: Unsupported URL: x\nmás texto").startsWith("Unsupported URL"))
+    }
 }

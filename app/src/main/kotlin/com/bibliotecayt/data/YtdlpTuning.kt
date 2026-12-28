@@ -46,6 +46,12 @@ data class YtStep(val label: String, val ms: Long, val ok: Boolean, val note: St
  * [start] = arrancar yt-dlp sin hacer nada (`--version`), [full] = extracción normal, [probes] = una extracción por cliente de YouTube.
  * Una ejecución completa que ya terminó (aunque haya fallado al elegir formato) sirve de medida del arranque «en caliente».
  */
+/** La línea que explica el error de yt-dlp (la que empieza con «ERROR:»), sin el volcado de depuración. */
+fun shortYtError(raw: String): String {
+    val line = raw.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("ERROR:") } ?: raw.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: raw
+    return line.removePrefix("ERROR:").trim().replace(Regex("^\\[youtube\\] [\\w-]{11}: "), "").take(140)
+}
+
 fun diagnoseYtdlp(start: YtStep, full: YtStep, probes: List<ClientProbe>, picked: String?, jsRuntime: Boolean?): List<String> {
     val out = ArrayList<String>()
     val warm = probes.filter { it.ms > 0 }.minOfOrNull { it.ms }
@@ -53,7 +59,9 @@ fun diagnoseYtdlp(start: YtStep, full: YtStep, probes: List<ClientProbe>, picked
         out += "El primer arranque tardó ${start.ms / 1000} s pero las ejecuciones siguientes tardaron ${warm / 1000} s: es la carga en frío (Android sacó los archivos de yt-dlp de la memoria), no el programa en sí."
     else if (start.ms > 6_000) out += "Arrancar yt-dlp tarda ${start.ms / 1000} s solo en iniciar Python y cargar el programa: el teléfono es lento para esto (CPU, almacenamiento o poca memoria libre)."
     else out += "Arrancar yt-dlp tarda ${start.ms} ms: el inicio no es el problema."
-    if (!full.ok) out += "La extracción normal falló (${full.note.take(80)})."
+    if (!full.ok) out += if (looksLikeBotWall(full.note))
+        "La extracción normal NO falló por lentitud: YouTube pidió verificación («no soy un bot») para tu conexión. Eso depende de la red y del momento, no de la potencia del teléfono; la app prueba otros clientes por su cuenta."
+        else "La extracción normal falló (${full.note.take(80)})."
     else {
         out += "Extraer una canción con el método normal tarda ${full.ms / 1000} s."
         if (warm != null && full.ms - warm > 8_000)

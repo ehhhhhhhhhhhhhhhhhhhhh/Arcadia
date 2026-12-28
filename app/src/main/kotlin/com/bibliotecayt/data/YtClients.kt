@@ -12,6 +12,35 @@ package com.bibliotecayt.data
 // «default,-tv_samsung»: los clientes por defecto SIN tv_samsung (el que exige resolver el desafío pesado de JavaScript); lo que queda no lo necesita.
 val CLIENT_CANDIDATES = listOf("default,-tv_samsung", "tv", "web_embedded", "mweb", "web_safari", "ios")
 
+/** Clientes que se usan en los peldaños de la escalera, en orden de preferencia inicial («default» = los de yt-dlp). */
+val RUNG_POOL = listOf("default", "web_embedded", "mweb", "tv", "ios")
+
+/**
+ * Qué clientes anduvieron o fallaron hace poco en ESTA conexión. YouTube pide «no soy un bot» según la red y el momento: un cliente que
+ * ayer andaba hoy puede estar bloqueado y otro al revés, así que no se fija uno: se prueba primero el que anda y se aparta el que falló.
+ */
+class ClientHealth {
+    private class E { var okAt = 0L; var failAt = 0L }
+    private val m = HashMap<String, E>()
+    @Synchronized fun ok(c: String, now: Long) { m.getOrPut(c) { E() }.okAt = now }
+    @Synchronized fun fail(c: String, now: Long) { m.getOrPut(c) { E() }.failAt = now }
+    /** 0 = anduvo hace poco, 1 = sin datos o datos viejos, 2 = falló hace poco. */
+    @Synchronized fun rank(c: String, now: Long): Int {
+        val e = m[c] ?: return 1
+        return when {
+            e.okAt >= e.failAt && e.okAt > 0 && now - e.okAt < 30 * 60_000L -> 0
+            e.failAt > e.okAt && now - e.failAt < 10 * 60_000L -> 2
+            else -> 1
+        }
+    }
+}
+
+/** Los clientes a usar ahora, de mejor a peor (el elegido por la medición va primero a igual salud). Sin repetidos. */
+fun rungClients(tuned: String?, h: ClientHealth, now: Long, n: Int = 3): List<String> {
+    val pool = (listOfNotNull(tuned?.takeIf { validClient(it) }) + RUNG_POOL).distinct()
+    return pool.withIndex().sortedWith(compareBy({ h.rank(it.value, now) }, { it.index })).map { it.value }.take(n)
+}
+
 /** Con una extracción así de rápida se deja de probar: no hace falta buscar más. */
 const val GOOD_ENOUGH_MS = 9_000L
 

@@ -43,7 +43,7 @@ object YtdlpDiag {
             Run(0, false, "", "", "ocupado", interrupted = true)
         } catch (e: Exception) {
             val ms = SystemClock.elapsedRealtime() - t0
-            Run(ms, false, "", "", if (ms >= timeoutS * 1000 - 500) "pasó el tope de $timeoutS s" else (e.message ?: e.javaClass.simpleName))
+            Run(ms, false, "", "", if (ms >= timeoutS * 1000 - 500) "pasó el tope de $timeoutS s" else com.bibliotecayt.data.shortYtError(e.message ?: e.javaClass.simpleName))
         }
     }
 

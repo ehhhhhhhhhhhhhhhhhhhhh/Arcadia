@@ -12,7 +12,8 @@ enum class AudioError(val label: String) {
     NO_FORMATS("sin formatos de audio disponibles"),
     URL_EXPIRED("enlace de audio vencido"),
     HTTP("error del servidor"),
-    AUTH("YouTube pide iniciar sesión o restringe el video"),
+    BOT_WALL("YouTube pide verificación («no soy un bot») desde esta conexión"),
+    AUTH("YouTube restringe este video (edad, privado, región o inicio de sesión)"),
     INCOMPATIBLE("formato o códec incompatible"),
     PLAYER_INIT("error al iniciar el reproductor"),
     READ("error de lectura"),
@@ -48,6 +49,7 @@ fun classifyAudioError(e: ErrorSignals): AudioError {
         else -> AudioError.HTTP
     }
     if (e.fromExtraction || code.isEmpty()) {
+        if (looksLikeBotWall(msg)) return AudioError.BOT_WALL
         if (looksLikeAuthWall(msg)) return AudioError.AUTH
         if ("requested format" in msg || "no video formats" in msg || "no formats" in msg || "format is not available" in msg) return AudioError.NO_FORMATS
         if (e.fromExtraction) return when {
@@ -79,14 +81,16 @@ fun classifyAudioError(e: ErrorSignals): AudioError {
 fun AudioError.toFailKind(): FailKind = when (this) {
     AudioError.NETWORK, AudioError.HTTP -> FailKind.NETWORK
     AudioError.TIMEOUT -> FailKind.TIMEOUT
-    AudioError.URL_EXPIRED, AudioError.AUTH, AudioError.EXTRACT, AudioError.NO_FORMATS, AudioError.SEARCH -> FailKind.EXPIRED
+    AudioError.URL_EXPIRED, AudioError.EXTRACT, AudioError.NO_FORMATS, AudioError.SEARCH -> FailKind.EXPIRED
+    AudioError.BOT_WALL -> FailKind.BLOCKED
+    AudioError.AUTH -> FailKind.RESTRICTED
     AudioError.INCOMPATIBLE -> FailKind.INCOMPATIBLE
     AudioError.CACHE -> FailKind.BAD_DATA
     AudioError.READ, AudioError.PLAYER_INIT, AudioError.OTHER -> FailKind.OTHER
 }
 
 /** ¿Tiene sentido pedir una URL nueva? (la actual venció, es de otra red o la rechazaron) */
-fun AudioError.needsNewUrl(): Boolean = this == AudioError.URL_EXPIRED || this == AudioError.AUTH || this == AudioError.EXTRACT || this == AudioError.NO_FORMATS
+fun AudioError.needsNewUrl(): Boolean = this == AudioError.URL_EXPIRED || this == AudioError.EXTRACT || this == AudioError.NO_FORMATS
 
 /** ¿Hay que limpiar de la caché los datos de ESTA canción? Solo cuando los datos guardados pueden estar mezclados o dañados. */
 fun AudioError.purgesSongCache(): Boolean = this == AudioError.CACHE

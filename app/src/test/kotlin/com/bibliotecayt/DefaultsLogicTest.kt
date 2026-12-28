@@ -15,7 +15,7 @@ class DefaultsLogicTest {
         assertFalse("lysize" in r)
         assertEquals("ask", r["startmode"])
         assertEquals(0, r["libstart2"])
-        assertEquals(OLD_DEFAULTS.size - 2 + OLD_DEFAULTS_V3.size, r.size)
+        assertEquals(OLD_DEFAULTS.size - 2 + OLD_DEFAULTS_V3.size + OLD_DEFAULTS_V4.size, r.size)
     }
 
     @Test fun runsOnlyOnce() {
@@ -26,13 +26,25 @@ class DefaultsLogicTest {
         for ((k, v) in OLD_DEFAULTS) assertTrue("$k", v is String || v is Int || v is Boolean)
     }
 
-    @Test fun upgradeFrom62OnlyFreezesTheEngine() {
+    @Test fun upgradeFrom62FreezesEngineAndDownloadsTab() {
         val r = defaultsToFreeze(true, emptySet(), 2)
-        assertEquals(mapOf<String, Any>("engine" to "race"), r)
+        assertEquals(OLD_DEFAULTS_V3 + OLD_DEFAULTS_V4, r)
         assertFalse("playermode" in r)               // los valores de 6.1 no se vuelven a tocar
     }
 
+    @Test fun upgradeFrom64OnlyKeepsTheDownloadsTabAndHidesNothingNew() {
+        val r = defaultsToFreeze(true, emptySet(), 3)
+        assertEquals("", r["hiddentabs"]); assertEquals(false, r["ryear"]); assertEquals(false, r["rgenre"])
+        assertFalse("engine" in r)
+    }
+
+    @Test fun upgradeFrom64OnlyKeepsTheDownloadsTab() {
+        assertEquals(OLD_DEFAULTS_V4, defaultsToFreeze(true, emptySet(), 3))
+        assertFalse("hiddentabs" in defaultsToFreeze(true, setOf("hiddentabs"), 3))     // si ya había elegido qué ocultar, no se toca
+        assertTrue(defaultsToFreeze(false, emptySet(), 0).isEmpty())            // instalación nueva: empieza sin Descargas
+    }
+
     @Test fun userChoiceOfEngineIsNeverOverwritten() {
-        assertTrue(defaultsToFreeze(true, setOf("engine"), 2).isEmpty())
+        assertFalse("engine" in defaultsToFreeze(true, setOf("engine"), 2))
     }
 }

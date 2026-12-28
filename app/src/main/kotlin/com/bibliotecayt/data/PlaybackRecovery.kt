@@ -11,7 +11,7 @@ package com.bibliotecayt.data
  *  - Una espera larga no es una falla si hay progreso (el buffer crece) o si todavía se está resolviendo el enlace.
  */
 
-enum class FailKind { NETWORK, TIMEOUT, EXPIRED, BAD_DATA, INCOMPATIBLE, LOCAL_FILE, OTHER }
+enum class FailKind { NETWORK, TIMEOUT, EXPIRED, BAD_DATA, INCOMPATIBLE, LOCAL_FILE, BLOCKED, RESTRICTED, OTHER }
 
 enum class RecoverAction { RETRY_SAME, REFRESH_URL, YTDLP, WAIT_NETWORK, SKIP_NEXT, STOP }
 
@@ -42,6 +42,13 @@ fun recoverStep(kind: FailKind, attempt: Int, maxAttempts: Int, hasNext: Boolean
     val name = if (title.isBlank()) "la canción" else "«$title»"
     // Un archivo local ilegible no mejora reintentando.
     if (kind == FailKind.LOCAL_FILE) return giveUp(name, "no se pudo leer el archivo", hasNext, autoSkip)
+    // YouTube pide verificación («no soy un bot») para esta conexión: la escalera de yt-dlp ya probó varios clientes y repetirla no cambia nada.
+    // Reintentar en bucle solo gasta batería y datos: se avisa con claridad y se espera al usuario (el botón «Reintentar» sigue disponible).
+    if (kind == FailKind.BLOCKED) return RecoverDecision(RecoverAction.STOP, 0L, message =
+        "YouTube está pidiendo verificación («no soy un bot») para $name desde esta conexión. No es un problema de la app ni de tu teléfono: " +
+        "probá con otra red (Wi-Fi o datos móviles), esperá un rato o tocá Reintentar.")
+    // Un video restringido (edad, privado, región) no mejora reintentando: se pasa a la siguiente si está permitido.
+    if (kind == FailKind.RESTRICTED) return giveUp(name, reasonOf(kind), hasNext, autoSkip)
     // Sin red no se gastan intentos.
     if ((kind == FailKind.NETWORK || kind == FailKind.TIMEOUT) && !online) {
         return RecoverDecision(RecoverAction.WAIT_NETWORK, 3_000L, message = "Sin conexión. Espero a que vuelva para seguir con $name…")
@@ -66,6 +73,8 @@ private fun reasonOf(kind: FailKind): String = when (kind) {
     FailKind.BAD_DATA -> "el audio llegó dañado"
     FailKind.INCOMPATIBLE -> "el formato de audio no es compatible"
     FailKind.LOCAL_FILE -> "no se pudo leer el archivo"
+    FailKind.BLOCKED -> "YouTube pide verificación desde esta conexión"
+    FailKind.RESTRICTED -> "YouTube restringe este video"
     FailKind.OTHER -> "hubo un error de reproducción"
 }
 
@@ -77,7 +86,7 @@ enum class StallVerdict { KEEP_WAITING, RETRY, WAIT_OFFLINE, GIVE_UP_OFFLINE }
 
 const val START_LIMIT_MS = 12_000L          // arranque sin avances
 const val MIDSONG_LIMIT_MS = 15_000L        // cortes a mitad de canción sin avances
-const val RESOLVE_LIMIT_MS = 110_000L       // mientras se resuelve el enlace (la escalera de yt-dlp puede tardar; el resolvedor ya tiene su propio tope)
+const val RESOLVE_LIMIT_MS = 170_000L       // mientras se resuelve el enlace: SIEMPRE mayor que el tope del resolvedor (150 s), si no el vigilante cortaba una resolución en curso y reiniciaba todo (el «bucle de reintentos»)
 const val OFFLINE_GIVEUP_MS = 90_000L       // tope de espera sin red
 
 /**

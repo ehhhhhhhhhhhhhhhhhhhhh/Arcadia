@@ -9,6 +9,10 @@ import com.bibliotecayt.data.EngineMode
 import com.bibliotecayt.data.FormatVerdict
 import com.bibliotecayt.data.InnerTube
 import com.bibliotecayt.data.CacheFile
+import com.bibliotecayt.data.ClientHealth
+import com.bibliotecayt.data.rungClients
+import com.bibliotecayt.data.clientArg
+import com.bibliotecayt.data.validClient
 import com.bibliotecayt.data.Net
 import com.bibliotecayt.data.PLUGIN_REL_PATH
 import com.bibliotecayt.data.PLUGIN_SOURCE
@@ -248,23 +252,26 @@ object StreamResolver : ResolvingDataSource.Resolver {
         }
         val pid = "warm-${System.nanoTime()}"
         val t0 = SystemClock.elapsedRealtime()
+        var warmClient: String? = null
         try {
             runBlocking { App.engine.await() }
             runningPid = pid; runningWarmId = id; warming.add(id)
             val req = YoutubeDLRequest("https://www.youtube.com/watch?v=$id")
-            applyYtOptions(req, q)
+            warmClient = pickClientNow()
+            applyYtOptions(req, q, Strategy.YTDLP, warmClient)
             req.addOption("--print", "%(id)s|%(urls)s")
             val killer = watch.schedule(Runnable { kill(pid) }, ytTimeoutS(Strategy.YTDLP) + 10L, TimeUnit.SECONDS)
             val out = try { YoutubeDL.getInstance().execute(req, pid, null).out } finally { killer.cancel(false) }
             val got = parseBatchOutput(out)
             val now = System.currentTimeMillis()
             for ((gid, url) in got) { val key = "$gid#$q"; cache[key] = url to urlExpiryMs(url, now); savedAt[key] = now; sourceOf[key] = Strategy.YTDLP }
-            if (got.isNotEmpty()) { health.ok(Strategy.YTDLP); noteYtOk(SystemClock.elapsedRealtime() - t0); ResolveStats.record(Strategy.YTDLP, true, SystemClock.elapsedRealtime() - t0); persist() }
-            else if (pid !in cancelledPids) ResolveStats.record(Strategy.YTDLP, false, SystemClock.elapsedRealtime() - t0, "precarga sin resultado")
+            if (got.isNotEmpty()) { health.ok(Strategy.YTDLP); clientOk(warmClient); noteYtOk(SystemClock.elapsedRealtime() - t0); ResolveStats.record(Strategy.YTDLP, true, SystemClock.elapsedRealtime() - t0); persist() }
+            else if (pid !in cancelledPids) { clientFailed(warmClient); ResolveStats.record(Strategy.YTDLP, false, SystemClock.elapsedRealtime() - t0, "precarga sin resultado") }
             return pid !in cancelledPids
         } catch (e: Exception) {
             // cortado a propósito (el usuario pidió otra canción) no es una falla de yt-dlp, y no tiene sentido seguir con las demás
             if (pid in cancelledPids) return false
+            clientFailed(warmClient)
             ResolveStats.record(Strategy.YTDLP, false, SystemClock.elapsedRealtime() - t0, "precarga: " + (e.message ?: e.javaClass.simpleName))
             return true
         } finally {
@@ -417,7 +424,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
         fun startStep(step: com.bibliotecayt.data.PlanStep) {
             if (step.strategy.isYtDlp) {
                 ytStarted++
-                if (ytStarted > 1 && id in announced) PlaybackStatus.info("El método anterior falló; pruebo otro ($ytStarted de $ytTotal)…")
+                if (ytStarted > 1 && id in announced) PlaybackStatus.info("Probando otra forma de obtener el audio…")
             }
             val task = java.util.concurrent.Callable<Pair<Strategy, Pair<String, Long>>> {
                 val s = step.strategy
@@ -584,13 +591,34 @@ object StreamResolver : ResolvingDataSource.Resolver {
     private fun currentClient(): String? = App.settings.ytClient.takeIf { it.isNotBlank() }
 
     private val overrideGuard = OverrideGuard()
+    private val clientHealth = ClientHealth()
+
+    /** El cliente de YouTube a usar AHORA (null = los de yt-dlp): el que anda; el que acaba de fallar se aparta. */
+    private fun pickClientNow(): String? = rungClients(currentClient(), clientHealth, System.currentTimeMillis()).firstOrNull()?.takeIf { it != "default" }
+    /** Clientes a probar para leer un link o descargar (mejor primero, hasta 3; null = los de yt-dlp). Mismo criterio de salud que el reproductor. */
+    fun clientsForTools(): List<String?> =
+        rungClients(currentClient(), clientHealth, System.currentTimeMillis()).map { it.takeIf { c -> c != "default" } }.ifEmpty { listOf(null) }
+
+    /** Opciones comunes de yt-dlp fuera del reproductor: caché propia, motor JavaScript, complemento del caché y el cliente elegido. */
+    fun applyToolOptions(req: YoutubeDLRequest, client: String?) {
+        req.addOption("--cache-dir", ytCacheDir())
+        if (client != null && validClient(client)) req.addOption("--extractor-args", clientArg(client))
+        jsRuntimeArg?.let { req.addOption("--js-runtimes", it) }
+        pluginDirArg?.let { req.addOption("--plugin-dirs", it) }
+    }
+
+    /** Avisa a la salud de clientes cómo le fue a un cliente fuera del reproductor (para que el próximo intento use otro). */
+    fun toolClientResult(client: String?, ok: Boolean) { if (ok) clientOk(client) else clientFailed(client) }
+
+    private fun clientOk(c: String?) = clientHealth.ok(c ?: "default", System.currentTimeMillis())
+    private fun clientFailed(c: String?) = clientHealth.fail(c ?: "default", System.currentTimeMillis())
 
     /** Si el cliente elegido falla varias veces seguidas se lo abandona y se vuelve al método normal (y se podrá volver a medir). */
     private fun overrideFailed() {
         if (overrideGuard.failed()) { App.settings.ytClient = ""; App.settings.ytClientDay = 0; overrideGuard.reset() }
     }
 
-    private fun applyYtOptions(req: YoutubeDLRequest, quality: String, s: Strategy = Strategy.YTDLP, client: String? = currentClient()) {
+    private fun applyYtOptions(req: YoutubeDLRequest, quality: String, s: Strategy = Strategy.YTDLP, client: String? = pickClientNow()) {
         for ((k, v) in ytdlpOptionsFor(s, quality, ytCacheDir(), client)) if (v == null) req.addOption(k) else req.addOption(k, v)
         jsRuntimeArg?.let { req.addOption("--js-runtimes", it) }
         pluginDirArg?.let { req.addOption("--plugin-dirs", it) }
@@ -601,7 +629,8 @@ object StreamResolver : ResolvingDataSource.Resolver {
      * Corta cualquier otra ejecución en curso (un lote de segundo plano, o una canción que el usuario ya abandonó) y espera su turno.
      */
     private fun viaYtDlp(id: String, quality: String, pid: String, strategy: Strategy): Pair<String, Long> {
-        val usingOverride = strategy == Strategy.YTDLP && currentClient() != null
+        val client = pickClientNow()                      // el mejor cliente ahora: si el anterior falló, ya quedó apartado
+        val usingOverride = client != null && client == currentClient()
         try {
             runBlocking { App.engine.await() }
             fgActive.incrementAndGet()
@@ -613,7 +642,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
                 val timedOut = AtomicBoolean(false)
                 val tStart = SystemClock.elapsedRealtime()
                 val req = YoutubeDLRequest("https://www.youtube.com/watch?v=$id")
-                applyYtOptions(req, quality, strategy)
+                applyYtOptions(req, quality, strategy, client)
                 req.addOption("-g")
                 // yt-dlp no puede quedarse colgado para siempre: pasado el tope se corta el proceso
                 val killer = watch.schedule(Runnable {
@@ -629,6 +658,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
                 val url = out.lines().map { it.trim() }.firstOrNull { it.startsWith("https://") }
                     ?: throw IOException("No se obtuvo la URL de audio")
                 noteYtOk(SystemClock.elapsedRealtime() - tStart)
+                clientOk(client)
                 if (usingOverride) overrideGuard.ok()
                 return url to urlExpiryMs(url, System.currentTimeMillis())
             } finally {
@@ -639,11 +669,13 @@ object StreamResolver : ResolvingDataSource.Resolver {
         } catch (e: ResolveCancelled) {
             throw e
         } catch (e: IOException) {
+            clientFailed(client)
             if (usingOverride) overrideFailed()
             throw e
         } catch (e: InterruptedException) {
             throw ResolveCancelled("Resolución cancelada")
         } catch (e: Exception) {
+            clientFailed(client)
             if (usingOverride) overrideFailed()
             throw IOException(e.message ?: "Error al resolver el audio", e)
         }

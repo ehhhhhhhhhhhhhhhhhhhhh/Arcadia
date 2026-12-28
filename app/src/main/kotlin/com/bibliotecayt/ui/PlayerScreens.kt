@@ -22,6 +22,9 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -137,7 +140,23 @@ private fun DrawScope.drawEdgeGlow(t: CoverTones, intensity: Float) {
     drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color(t.right).copy(alpha = a * 0.9f)), startX = w - hz, endX = w), topLeft = Offset(w - hz, 0f), size = Size(hz, h))
 }
 
-private fun Modifier.playerBackground(mode: String, source: String, intensity: Float, tones: () -> CoverTones, themeBg: Color): Modifier = when {
+/**
+ * Fondo animado: tres manchas de color de la portada que se mueven muy despacio (una vuelta cada 90 s). Las frecuencias son enteras, así el
+ * movimiento no salta al reiniciar el ciclo. Solo se dibuja (no se recompone) y solo existe mientras suena y el reproductor está a la vista.
+ */
+private fun DrawScope.drawBlobs(t: CoverTones, phase: Float) {
+    val w = size.width; val h = size.height
+    val r = maxOf(w, h) * 0.8f
+    val cols = intArrayOf(t.dominant, t.left, t.right)
+    val fx = intArrayOf(1, 2, 1); val fy = intArrayOf(1, 1, 2)
+    for (i in 0..2) {
+        val a = phase + i * 2.0944f
+        val c = Offset(w * (0.5f + 0.36f * kotlin.math.sin(a * fx[i])), h * (0.5f + 0.32f * kotlin.math.cos(a * fy[i])))
+        drawCircle(Brush.radialGradient(listOf(Color(cols[i]).copy(alpha = 0.5f), Color.Transparent), center = c, radius = r), radius = r, center = c)
+    }
+}
+
+private fun Modifier.playerBackground(mode: String, source: String, intensity: Float, tones: () -> CoverTones, themeBg: Color, phase: (() -> Float)? = null): Modifier = when {
     mode == PlayerBg.OFF -> this.background(themeBg)
     mode == PlayerBg.STATIC -> this.background(Brush.verticalGradient(listOf(Color(0xFF2B2752), Color(0xFF0F0E1A))))   // degradado fijo de Arcadia
     else -> this.drawBehind {
@@ -147,6 +166,7 @@ private fun Modifier.playerBackground(mode: String, source: String, intensity: F
             PlayerBgSource.DOMINANT -> drawVerticalTone(t.dominant)
             else -> drawVerticalTone(t.mix)
         }
+        if (phase != null) drawBlobs(t, phase())
     }
 }
 
@@ -204,7 +224,15 @@ fun PlayerTab(onClose: (() -> Unit)? = null, dragModifier: Modifier = Modifier) 
     val fg = if (useCover) Color.White else MaterialTheme.colorScheme.onSurface
     val fgDim = fg.copy(alpha = 0.7f)
 
-    Box(Modifier.fillMaxSize().playerBackground(bgMode, bgSource, s.playerBgIntensity / 100f, shownTones, themeBg)) {
+    // Fondo animado (opcional): solo suena = se mueve; en los modos de ahorro y con la canción en pausa queda quieto
+    val animBg = s.playerBgAnim && PlayerBg.usesCover(bgMode) && !NetPolicy.reduceVisuals() && PlayerController.isPlaying
+    val bgPhase: (() -> Float)? = if (animBg) {
+        val p = rememberInfiniteTransition(label = "playerBg").animateFloat(
+            0f, 6.2831855f, infiniteRepeatable(tween(90_000, easing = LinearEasing)), label = "playerBgPhase")
+        val read: () -> Float = { p.value }
+        read
+    } else null
+    Box(Modifier.fillMaxSize().playerBackground(bgMode, bgSource, s.playerBgIntensity / 100f, shownTones, themeBg, bgPhase)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(insets).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(dragModifier), verticalAlignment = Alignment.CenterVertically) {
                 if (onClose != null) PressIconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Cerrar el reproductor", Modifier.size(30.dp), tint = fg) }
@@ -366,6 +394,7 @@ fun PlayerTab(onClose: (() -> Unit)? = null, dragModifier: Modifier = Modifier) 
 private fun openArtistFromPlayer(artist: String) {
     if (artist.isBlank()) return
     val keys = Store.artists.value?.map { it.key }?.toSet().orEmpty()
+    Nav.fromPlayer = true
     PlayerUi.open = false
     matchArtistKey(keys, artist, ::norm)?.let { Nav.openArtist(it); return }
     val name = artistCandidates(artist).first()
@@ -374,10 +403,10 @@ private fun openArtistFromPlayer(artist: String) {
             toast("Buscando a $name…")
             val hits = withContext(Dispatchers.IO) { InnerTube.searchArtists(name) }
             val best = hits.firstOrNull { norm(it.name) == norm(name) } ?: hits.firstOrNull()
-            if (best != null) Nav.openRemoteArtist(best.name, best.browseId) else toast("No encontré a ese artista")
+            if (best != null) Nav.openRemoteArtist(best.name, best.browseId) else { Nav.fromPlayer = false; toast("No encontré a ese artista") }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: NetBlocked) { toast(e.message ?: "Conexión no permitida por el modo de consumo") }
-        catch (e: Exception) { toast("No se pudo buscar al artista. Probá de nuevo con conexión.") }
+        catch (e: NetBlocked) { Nav.fromPlayer = false; toast(e.message ?: "Conexión no permitida por el modo de consumo") }
+        catch (e: Exception) { Nav.fromPlayer = false; toast("No se pudo buscar al artista. Probá de nuevo con conexión.") }
     }
 }
 
@@ -385,6 +414,7 @@ private fun openArtistFromPlayer(artist: String) {
 private fun openAlbumFromPlayer(artist: String, album: String) {
     if (album.isBlank()) return
     val keys = Store.albums.value?.map { it.key }?.toSet().orEmpty()
+    Nav.fromPlayer = true
     PlayerUi.open = false
     matchAlbumKey(keys, artist, album, ::norm)?.let { Nav.openAlbum(it); return }
     openAlbumByName(album, artistCandidates(artist).firstOrNull() ?: artist)

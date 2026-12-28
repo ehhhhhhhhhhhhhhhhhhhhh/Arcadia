@@ -9,6 +9,6 @@ plugins {
 // Así OneDrive / antivirus no bloquean los archivos temporales y evitamos el error "Unable to delete directory".
 subprojects {
     if (System.getenv("CI") == null) {
-        layout.buildDirectory.set(File(System.getProperty("user.home"), ".gradle-builds/BibliotecaYT/${project.name}"))
+        layout.buildDirectory.set(File(System.getProperty("user.home"), ".gradle-builds/Arcadia/${project.name}"))
     }
 }

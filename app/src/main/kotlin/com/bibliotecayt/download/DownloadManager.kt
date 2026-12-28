@@ -27,6 +27,7 @@ import androidx.media3.datasource.DataSpec
 import com.bibliotecayt.data.md5
 import com.bibliotecayt.data.safeName
 import com.yausername.youtubedl_android.YoutubeDL
+import com.bibliotecayt.data.looksLikeBotWall
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -89,6 +90,7 @@ object SafWriter {
         else -> "application/octet-stream"
     }
 
+    @Synchronized
     fun copy(tree: Uri, subdirs: List<String>, base: String, src: File): String {
         val ctx = App.instance
         var dir = DocumentFile.fromTreeUri(ctx, tree) ?: error("La carpeta elegida ya no está disponible")
@@ -103,6 +105,9 @@ object SafWriter {
         return f.uri.toString()
     }
 }
+
+/** Señal interna: la canción volvió a la cola por el aviso anti-bot de YouTube (no es un error). */
+private class BotWallRequeue(val waitMs: Long) : RuntimeException("anti-bot")
 
 object DownloadManager {
     private val _jobs = MutableStateFlow<List<DlJob>>(emptyList())
@@ -179,14 +184,30 @@ object DownloadManager {
         _jobs.update { l -> l.map { if (it.id == id) f(it) else it } }
     }
 
+    /** Freno de la cola cuando YouTube pide verificación anti-bot (listas largas). */
+    private val governor = com.bibliotecayt.data.DownloadGovernor()
+    private val botRequeues = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val pumpTimer = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var lastErrToastAt = 0L
+    private var suppressedToasts = 0
+
+    /** Vuelve a mirar la cola cuando termine la espera (una sola vez a la vez). */
+    private fun pumpLater(ms: Long) {
+        if (!pumpTimer.compareAndSet(false, true)) return
+        App.scope.launch { try { delay(ms.coerceIn(250L, 200_000L)) } finally { pumpTimer.set(false) }; pump() }
+    }
+
     @Synchronized
     private fun pump() {
         val running = _jobs.value.count { it.status == Status.RUNNING }
-        var slots = App.settings.parallel.coerceAtLeast(1) - running
+        var slots = governor.maxParallel(App.settings.parallel) - running
         for (j in _jobs.value.filter { it.status == Status.QUEUED }) {
             if (slots <= 0) break
+            val wait = governor.waitMs()
+            if (wait > 0) { pumpLater(wait); break }
             slots--
-            patch(j.id) { it.copy(status = Status.RUNNING) }
+            governor.markStart()
+            patch(j.id) { it.copy(status = Status.RUNNING, note = null) }
             App.scope.launch { run(j) }
         }
     }
@@ -205,15 +226,16 @@ object DownloadManager {
                 File(tmp, "info.json").also { it.writeText(txt) }
             }
 
+            var dlClient: String? = null
             fun request(info: File?): YoutubeDLRequest {
                 val req = YoutubeDLRequest(j.url)
                 if (info != null) req.addOption("--load-info-json", info.absolutePath)
                 req.addOption("--no-playlist")
                 req.addOption("--no-mtime")
                 req.addOption("--socket-timeout", "20")
-                // misma carpeta de caché propia y persistente que usa el reproductor (si no, yt-dlp puede no tener dónde guardarla)
-                req.addOption("--cache-dir", StreamResolver.ytCacheDir())
-                StreamResolver.pluginDirArg?.let { req.addOption("--plugin-dirs", it) }
+                // misma caché, motor JavaScript, complemento y cliente que el reproductor (sin esto YouTube pide verificación anti-bot)
+                dlClient = StreamResolver.clientsForTools().firstOrNull()
+                StreamResolver.applyToolOptions(req, dlClient)
                 req.addOption("-N", "4")
                 req.addOption("--retries", App.settings.dlRetries.toString())
                 if (App.settings.dlLimitRate != "0") req.addOption("--limit-rate", App.settings.dlLimitRate)
@@ -288,7 +310,7 @@ object DownloadManager {
                         try {
                             directAudio(j, tmp) { canceled() }
                         } catch (e: Throwable) {
-                            if (canceled() || e is NetBlocked) throw e
+                            if (canceled() || e is NetBlocked || looksLikeBotWall(e.message)) throw e
                             fastBroken = true
                             patch(j.id) { it.copy(note = "Probando el método completo…", progress = 0f) }
                             tmp.listFiles()?.forEach { if (it != infoFile) it.deleteRecursively() }
@@ -315,6 +337,12 @@ object DownloadManager {
                     }
                     done = cand
                 } catch (e: Throwable) {
+                    if (looksLikeBotWall(e.message) && !canceled() && e !is NetBlocked) {
+                        StreamResolver.toolClientResult(dlClient, false)                 // el próximo intento usa otro cliente
+                        val wait = governor.onBotWall()
+                        if ((botRequeues.merge(j.id, 1, Int::plus) ?: 1) <= com.bibliotecayt.data.DownloadGovernor.MAX_REQUEUES) throw BotWallRequeue(wait)
+                        throw e                                                         // ya se reintentó muchas veces: error real
+                    }
                     if (canceled() || e is NetBlocked || attempt >= MAX_DL_ATTEMPTS || !isRetryable(e.message)) throw e
                     val wait = backoffMs(attempt, App.settings.dlBackoff)
                     patch(j.id) { it.copy(note = "Reintentando en ${wait / 1000} s (intento ${attempt + 1} de $MAX_DL_ATTEMPTS)…", progress = 0f) }
@@ -333,7 +361,11 @@ object DownloadManager {
             // en vez de fallar después de haber gastado la descarga.
             val tree = App.settings.downloadDir.let { t ->
                 if (t.isBlank() || safUsable(t)) t
-                else { com.bibliotecayt.data.toast("La carpeta de descargas elegida no está disponible: guardé en la carpeta de la app"); "" }
+                else {
+                    val t0 = android.os.SystemClock.elapsedRealtime()
+                    if (t0 - safToastAt > 60_000L) { safToastAt = t0; com.bibliotecayt.data.toast("La carpeta de descargas elegida no está disponible: guardé en la carpeta de la app") }
+                    ""
+                }
             }
             val finalPath: String
             if (tree.isBlank()) {
@@ -364,7 +396,13 @@ object DownloadManager {
                 )
             )
             if (!j.isVideo) com.bibliotecayt.data.AlbumAuto.onSaved(info?.album ?: j.album, j.artist)   // completa el álbum solo (si está activado)
+            governor.onSuccess()
+            botRequeues.remove(j.id)
             patch(j.id) { it.copy(status = Status.DONE, progress = 1f) }
+        } catch (e: BotWallRequeue) {
+            // no es un fallo: la canción espera su turno y la cola entera se frena un rato
+            patch(j.id) { if (it.status == Status.CANCELED) it else it.copy(status = Status.QUEUED, progress = 0f, note = com.bibliotecayt.data.botWallRequeueNote(e.waitMs)) }
+            pumpLater(e.waitMs)
         } catch (e: Throwable) {
             val wasCanceled = _jobs.value.firstOrNull { it.id == j.id }?.status == Status.CANCELED
             patch(j.id) {
@@ -372,7 +410,15 @@ object DownloadManager {
                 else it.copy(status = Status.ERROR, error = (e.message ?: "Error desconocido").trim().takeLast(300))
             }
             // que el fallo no pase en silencio: se avisa qué canción y por qué (el detalle completo está en Descargas)
-            if (!wasCanceled) com.bibliotecayt.data.toast("No se pudo descargar «${j.title}»: ${com.bibliotecayt.data.downloadErrorSummary(e.message)}")
+            // (con listas largas no se avisa canción por canción: máximo un aviso cada 8 s, el resto queda en Descargas)
+            if (!wasCanceled) {
+                val t = android.os.SystemClock.elapsedRealtime()
+                if (t - lastErrToastAt > 8_000L) {
+                    val more = if (suppressedToasts > 0) " (y $suppressedToasts más, mirá Descargas)" else ""
+                    suppressedToasts = 0; lastErrToastAt = t
+                    com.bibliotecayt.data.toast("No se pudo descargar «${j.title}»: ${com.bibliotecayt.data.downloadErrorSummary(e.message)}$more")
+                } else suppressedToasts++
+            }
         } finally {
             tmp.deleteRecursively()
             pump()
@@ -431,8 +477,29 @@ object DownloadManager {
         } finally { runCatching { r.release() } }
     }.getOrNull()
 
-    private fun safUsable(tree: String): Boolean =
-        runCatching { DocumentFile.fromTreeUri(App.instance, Uri.parse(tree))?.let { it.exists() && it.canWrite() } == true }.getOrDefault(false)
+    private var safOkUntil = 0L
+    private var safToastAt = 0L
+
+    /**
+     * ¿Se puede escribir en la carpeta elegida? Con muchas descargas a la vez, consultar al proveedor de documentos (exists/canWrite)
+     * a veces falla por demora y daba falsos «carpeta no disponible». Se mira primero el permiso guardado (instantáneo), el resultado
+     * bueno se recuerda 60 s y solo se da por perdida si el permiso ya no existe o la carpeta falla dos veces seguidas.
+     */
+    private fun safUsable(tree: String): Boolean {
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (t < safOkUntil) return true
+        val uri = Uri.parse(tree)
+        val granted = runCatching {
+            App.instance.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+        }.getOrDefault(false)
+        if (!granted) return false
+        val ok = (0..1).any { i ->
+            if (i > 0) Thread.sleep(400)
+            runCatching { DocumentFile.fromTreeUri(App.instance, uri)?.let { it.exists() && it.canWrite() } == true }.getOrDefault(false)
+        }
+        if (ok) safOkUntil = t + 60_000L
+        return ok
+    }
 
     /** Una portada por URL (las canciones de un mismo álbum comparten el archivo): menos espacio. */
     private fun downloadThumb(j: DlJob): String? {

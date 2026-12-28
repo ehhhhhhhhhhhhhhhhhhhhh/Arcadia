@@ -1,8 +1,19 @@
+# Arcadia 7.0.0
+
+- Descargas de listas largas: freno automático ante el aviso anti-bot (cola de a una con pausas, reintento desde la cola), falso «carpeta no disponible» corregido, avisos agrupados, lectura de links con el mismo cliente/JS/caché que el reproductor.
+- Navegación: historial real (Atrás vuelve al reproductor/pantalla previa), sin doble retroceso con el reproductor abierto.
+- Deshacer (listas, canciones de lista, cola), rebote ❤️/cola, «Seguir» relleno animado, botones compactos en álbum/lista, fundido al pausar.
+- Búsqueda: título limpio, afinidad con lo que escuchás, penalizaciones; limpieza inteligente de descargas sin uso; fin del aleatorio ordenado desde la actual.
+- Textos claros ante «instalación rechazada»; defaults nuevos solo para instalaciones nuevas (Descargas oculta, año/género visibles).
+- Audio: transición sin pausas (recorte de silencios largos) o fundido, normalización adaptativa de volumen (opcional), fondo animado del reproductor (opcional) y widget «Letra» con letra sincronizada (pantalla de bloqueo donde Android lo permita).
+- Pendiente: Cast, mix diario, traducción de letras, rueda rápida, «#» abajo, memoria, módulos Gradle.
+
 # Arcadia 6.4.2
 
 **No se compiló ni se probó en un celular** (sin Android SDK ni YouTube en este entorno); pasan las 489 pruebas JVM y las verificaciones estáticas.
 - Tope de yt-dlp adaptativo al teléfono (antes 35 s fijos cortaban extracciones válidas), presupuesto total 150 s, medición con reloj desde el turno, interrupciones claras y optimización automática en segundo plano.
 - Plugin de yt-dlp que activa la caché del reproductor procesado (caché compartida con descargas), calentamiento en frío al abrir, cliente «default,-tv_samsung» entre los candidatos; año/género al reproducir, en lazo periódico y con respaldo MusicBrainz.
+- Escalera de yt-dlp por salud de clientes, sin bucle de reintentos ante «no soy un bot», vigilante de carga mayor que el tope del resolvedor, diagnóstico más claro.
 
 ## Lo que mostró «Medir yt-dlp» en tu teléfono
 - Arranque: 10–16 s la primera vez, pero una ejecución completa posterior con un cliente de YouTube tardó ~4 s en total. Es decir: el arranque lento es la carga en frío (Android saca de la memoria los archivos de Python y yt-dlp), no el programa.

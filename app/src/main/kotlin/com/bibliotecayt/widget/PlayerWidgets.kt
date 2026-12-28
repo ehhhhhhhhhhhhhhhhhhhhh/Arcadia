@@ -95,6 +95,7 @@ object PlayerWidgets {
             .putBoolean("playing", player.isPlaying)
             .apply()
         refreshAll(ctx)
+        if (LyricsWidgets.active(ctx)) LyricsWidgets.full(ctx)
     }
 
     enum class Kind(val cls: Class<*>) { SMALL(SmallWidget::class.java), BIG(BigWidget::class.java), MINI(MiniWidget::class.java), COVER(CoverWidget::class.java) }

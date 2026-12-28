@@ -75,8 +75,8 @@ class YtdlpTuningTest {
         assertTrue(warmOrder(emptyList()) { false }.isEmpty())
     }
 
-    @Test fun alternativeClientsNeedNoPoToken() {
-        assertFalse("tv_simply" in YT_ALT_CLIENTS)          // tv_simply exige PO Token (guía de yt-dlp)
-        assertTrue("android_vr" in YT_ALT_CLIENTS)
+    @Test fun poolNeverUsesClientsThatNeedPoToken() {
+        assertFalse(RUNG_POOL.any { it.contains("tv_simply") })       // tv_simply exige PO Token (guía de yt-dlp)
+        assertFalse("android_vr" in RUNG_POOL)                        // yt-dlp lo sacó de sus clientes por defecto
     }
 }

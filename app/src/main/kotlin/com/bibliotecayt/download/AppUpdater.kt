@@ -406,6 +406,11 @@ object AppUpdater {
                 sp.edit().remove("installing_code").remove("verified_apk").apply()
                 fail(DownloadFailure.VERIFY, "Android rechazó el paquete por firma incompatible (${message ?: ""}). No se tocó nada de tu biblioteca.")
             }
+            PackageInstaller.STATUS_FAILURE_BLOCKED, PackageInstaller.STATUS_FAILURE_INVALID -> {
+                sp.edit().remove("installing_code").apply()
+                if (status == PackageInstaller.STATUS_FAILURE_INVALID) sp.edit().remove("verified_apk").apply()
+                fail(DownloadFailure.IO, installFailureText(status, message) ?: "Android rechazó la instalación.")
+            }
             PackageInstaller.STATUS_FAILURE_STORAGE -> { sp.edit().remove("installing_code").apply(); fail(DownloadFailure.STORAGE, message ?: "") }
             else -> { sp.edit().remove("installing_code").apply(); fail(DownloadFailure.IO, "Android informó un error de instalación (${message ?: status}).") }
         }

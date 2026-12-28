@@ -58,7 +58,7 @@ class AppSettings(ctx: Context) {
     // ---- Navegación ----
     var navStyle by Pref(sp, "navstyle", "classic")          // tabs (una pestaña por sección) | classic (Biblioteca con secciones adentro)
     var tabOrder by Pref(sp, "taborder2", "home,search,library,albums,artists,lists,videos,player,downloads,config")
-    var hiddenTabs by Pref(sp, "hiddentabs", "")
+    var hiddenTabs by Pref(sp, "hiddentabs", "downloads")
     var startTab by Pref(sp, "start", "library")
     var startMode by Pref(sp, "startmode", "tab")           // ask = preguntar una vez | tab = pestaña fija | last = la última | home = Inicio
     var lastTab by Pref(sp, "lasttab", "")                   // última pestaña usada (para startMode = last)
@@ -77,6 +77,7 @@ class AppSettings(ctx: Context) {
     var singlesAsAlbums by Pref(sp, "singles", true)
     var rowThumbs by Pref(sp, "rthumbs", true)
     var rowAlbum by Pref(sp, "ralbum", true)
+    var rowTapLinks by Pref(sp, "rtaplinks", true)        // tocar el artista / el álbum en la fila abre su pantalla
     var rowDuration by Pref(sp, "rdur", true)
     var showDownloadBadge by Pref(sp, "dlbadge", true)    // check azul en lo descargado
     var tapCheckDeletes by Pref(sp, "chk_del", true)      // tocar el check azul ofrece eliminar el archivo descargado
@@ -85,7 +86,7 @@ class AppSettings(ctx: Context) {
     var sortKey by Pref(sp, "sortkey", "artist")           // orden de la biblioteca: title | artist | album | added | duration | plays | last | year | size | random
     var sortAsc by Pref(sp, "sortasc", true)
     var sortSymbols by Pref(sp, "sortsym", "last")        // números y símbolos: first | mixed | last
-    var rowYear by Pref(sp, "ryear", false)               // año en las filas
+    var rowYear by Pref(sp, "ryear", true)               // año en las filas
     var artistSort by Pref(sp, "artsort", 0)              // 0 nombre, 1 cantidad de canciones
     var longPress by Pref(sp, "longpress", "select")        // menu | select
 
@@ -95,6 +96,7 @@ class AppSettings(ctx: Context) {
     var notifLike by Pref(sp, "notiflike", true)
 
     // ---- Cola ----
+    var pauseFade by Pref(sp, "pausefade", true)           // al pausar, el volumen baja de a poco
     var infiniteQueue by Pref(sp, "infq", "all")          // off | cloud | all
     var queueLimit by Pref(sp, "qlimit", 0)               // 0 = sin límite
     var tapPlaysList by Pref(sp, "tapplays", true)
@@ -204,6 +206,12 @@ class AppSettings(ctx: Context) {
     var navDesign by Pref(sp, "navdesign", "classic")       // compact | classic | modern
     var tabNames by Pref(sp, "tabnames", "")                // "clave=Nombre;clave=Nombre"
     var animScale by Pref(sp, "animscale", 70)              // 0 = sin animaciones; 50 muy rápidas; 70 rápidas; 100 normales; 140 lentas
+    var transition by Pref(sp, "trans", "normal")           // normal | gapless (sin pausas) | fade (fundido entre canciones)
+    var fadeSec by Pref(sp, "fadesec", 4)                    // duración del fundido (s)
+    var normalizeVolume by Pref(sp, "normvol", false)       // normalización de volumen entre canciones (no viene activada)
+    var playerBgAnim by Pref(sp, "pbganim", false)          // fondo del reproductor con movimiento lento mientras suena
+    var lockLyrics by Pref(sp, "locklyr", true)             // el widget «Letra» se actualiza con la letra sincronizada
+    var feedbackAnim by Pref(sp, "feedbackanim", true)      // rebote breve al marcar ❤️ o agregar a la cola
     var splashAnim by Pref(sp, "splashanim", true)          // animación de entrada del logo al abrir la app
     var ytClient by Pref(sp, "ytclient", "")                // cliente de YouTube elegido por «Medir y optimizar yt-dlp» ("" = el normal)
     var ytClientDay by Pref(sp, "ytclientday", 0)           // día (desde 1970) en que se eligió
@@ -238,7 +246,7 @@ class AppSettings(ctx: Context) {
     var azLetters by Pref(sp, "azletters", true)            // mostrar la letra grande al arrastrar
     var azRail by Pref(sp, "azrail", true)                  // mostrar el indicador lateral
     var azStyle by Pref(sp, "azstyle", "rail")              // rail | wheel | bubble
-    var rowGenre by Pref(sp, "rgenre", false)
+    var rowGenre by Pref(sp, "rgenre", true)
     var rowTrackNo by Pref(sp, "rtrack", false)
     var rowQuality by Pref(sp, "rquality", false)
     var detailFields by Pref(sp, "dfields", "album,year,genre,trackNo,duration,label,quality,size,path")

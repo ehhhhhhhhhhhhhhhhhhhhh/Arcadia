@@ -74,7 +74,7 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
     var bioOpen by remember(key) { mutableStateOf(false) }
     var dlg by remember { mutableIntStateOf(0) }
     val sel = remember { Selection() }
-    BackHandler(sel.active) { sel.clear() }
+    BackHandler(sel.active && !PlayerUi.open) { sel.clear() }
 
     // Un artista de tu biblioteca que desapareció (sin canciones y sin seguir) vuelve a la lista.
     LaunchedEffect(artists, key) { if (!ref.isRemote && artists != null && local == null && localKey !in followedKeys && localKey !in FavArtists.all.value) onBack() }
@@ -182,11 +182,7 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
                         Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     // «Seguir» discreto, a la derecha del nombre
-                    if (following) TextButton(onClick = { toggleFollow() }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)) {
-                        Icon(Icons.Default.Check, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Siguiendo", style = MaterialTheme.typography.labelLarge)
-                    } else OutlinedButton(onClick = { toggleFollow() }, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
-                        Text("Seguir", style = MaterialTheme.typography.labelLarge)
-                    }
+                    FollowButton(following, { toggleFollow() })
                 }
             }
             // reproducir y aleatorio: afuera pero chicos

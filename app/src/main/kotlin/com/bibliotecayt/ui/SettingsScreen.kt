@@ -35,6 +35,7 @@ import com.bibliotecayt.App
 import com.bibliotecayt.download.AppUpdater
 import com.bibliotecayt.download.UpdateUi
 import com.bibliotecayt.data.*
+import com.bibliotecayt.widget.LyricsWidgets
 import com.bibliotecayt.widget.PlayerWidgets
 import com.bibliotecayt.data.Egg
 import kotlinx.coroutines.Job
@@ -161,7 +162,7 @@ private object BgJobs {
 @Composable
 fun SettingsScreen() {
     val page = UiState.settingsPage
-    BackHandler(enabled = page.isNotEmpty()) { UiState.settingsPage = "" }
+    BackHandler(enabled = page.isNotEmpty() && !PlayerUi.open) { UiState.settingsPage = "" }
     if (page.isEmpty()) {
         SettingsHome()
     } else {
@@ -298,6 +299,7 @@ private fun NavPage() {
     SChoice("Diseño", listOf("Compacta: todas las pestañas a la vista" to NavDesign.COMPACT, "Actual (indicador discreto)" to NavDesign.CLASSIC,
         "Moderna: barra flotante" to NavDesign.MODERN), NavDesign.valid(s.navDesign)) { s.navDesign = it }
     SChoice("Velocidad de las animaciones", listOf("Sin animaciones" to 0, "Muy rápidas" to 50, "Rápidas" to 70, "Normales" to 100, "Lentas" to 140), s.animScale) { s.animScale = it }
+    SToggle("Animación al marcar ❤️ y agregar a la cola", "Un rebote breve de confirmación", s.feedbackAnim) { s.feedbackAnim = it }
     SToggle("Animación de entrada", "El logo se enciende y se acerca un instante al abrir la app. La app carga igual de rápido debajo", s.splashAnim) { s.splashAnim = it }
     Note("Las animaciones también se acortan solas en los modos Ultra rendimiento y Ahorro de datos y batería.")
     SectionTitle("Estilo del menú")
@@ -394,6 +396,7 @@ private fun PlayerPage() {
     if (PlayerBgSource.valid(s.playerBgSource) == PlayerBgSource.EDGES && PlayerBg.usesCover(s.playerBgMode)) {
         SSlider("Intensidad del brillo de los bordes", s.playerBgIntensity, 30..100, " %") { s.playerBgIntensity = it }
     }
+    SToggle("Fondo animado", "Los colores de la portada se mueven despacio mientras suena. Usa un poco más de batería y se apaga solo en los modos de ahorro", s.playerBgAnim) { s.playerBgAnim = it }
     Note("Los colores se calculan de antemano (al empezar la canción y para la siguiente) y se guardan, así el fondo no parpadea ni vuelve a leer la imagen.")
     SToggle("Botón de salida de audio", "Muestra por dónde suena (Bluetooth, USB, TV) y abre los paneles del sistema para cambiarlo", s.playerOutputBtn) { s.playerOutputBtn = it }
     SToggle("Botón de descarga junto al ♥", "Flecha: bajarla · rueda: bajando · check azul: ya descargada", s.playerDownloadBtn) { s.playerDownloadBtn = it }
@@ -401,6 +404,14 @@ private fun PlayerPage() {
     SChoice("Tamaño de la carátula", listOf("Pequeña" to "small", "Media" to "medium", "Grande" to "large"), s.playerArt) { s.playerArt = it }
     SChoice("Esquinas de la carátula", listOf("Rectas" to 0, "Suaves" to 12, "Redondeadas" to 24, "Muy redondeadas" to 40), s.playerRadius) { s.playerRadius = it }
     SToggle("Mantener la pantalla encendida", "Solo con el reproductor abierto", s.keepScreenOn) { s.keepScreenOn = it }
+    SectionTitle("Entre canciones")
+    SChoice("Transición entre canciones", listOf(
+        "Normal" to "normal",
+        "Sin pausas: recorta los silencios largos entre canciones" to "gapless",
+        "Fundido: baja el final y sube el comienzo (sin superponerlas)" to "fade"), TransitionMode.valid(s.transition)) { s.transition = it }
+    if (TransitionMode.valid(s.transition) == TransitionMode.FADE) SChoice("Duración del fundido", listOf("2 s" to 2, "4 s" to 4, "6 s" to 6, "8 s" to 8), s.fadeSec) { s.fadeSec = it }
+    SToggle("Normalizar el volumen", "Parejo entre canciones: baja las fuertes y sube un poco las bajas. Se ajusta en los primeros segundos de cada una", s.normalizeVolume) { s.normalizeVolume = it }
+    Note("«Sin pausas» solo recorta silencios de más de 1 segundo (la pausa dramática de una canción se respeta). No es un crossfade con superposición.")
     SectionTitle("Botones")
     SToggle("Botones de adelantar y retroceder", null, s.seekButtons) { s.seekButtons = it }
     SChoice("Segundos de salto", listOf("5 s" to 5, "10 s" to 10, "15 s" to 15, "30 s" to 30), s.seekSeconds) { s.seekSeconds = it }
@@ -415,6 +426,8 @@ private fun PlayerPage() {
 @Composable
 private fun QueuePage() {
     val s = App.settings
+    SectionTitle("Al pausar")
+    SToggle("Bajar el volumen de a poco al pausar", "Un fundido corto en vez de cortar el sonido", s.pauseFade) { s.pauseFade = it }
     SectionTitle("Cola")
     SChoice("Cola infinita", listOf("Siempre" to "all", "Solo al escuchar en la nube" to "cloud", "Desactivada" to "off"), s.infiniteQueue) { s.infiniteQueue = it }
     SChoice("Límite de canciones en la cola", listOf("Sin límite" to 0, "50" to 50, "100" to 100, "200" to 200, "500" to 500), s.queueLimit) { s.queueLimit = it }
@@ -867,5 +880,8 @@ private fun WidgetsPage() {
     SRow("Widget grande", "Portada grande, ♥, anterior / play / siguiente y aleatorio", Icons.Default.Widgets, onClick = { PlayerWidgets.pin(ctx, PlayerWidgets.Kind.BIG) })
     SRow("Widget mini", "Portada, play y siguiente en poco espacio", Icons.Default.Widgets, onClick = { PlayerWidgets.pin(ctx, PlayerWidgets.Kind.MINI) })
     SRow("Widget portada", "Portada grande con el título y play", Icons.Default.Widgets, onClick = { PlayerWidgets.pin(ctx, PlayerWidgets.Kind.COVER) })
+    SRow("Widget letra", "Portada grande y la letra sincronizada; también en la pantalla de bloqueo si tu Android lo permite", Icons.Default.Widgets, onClick = { LyricsWidgets.pin(ctx) })
+    SToggle("Letra en el widget «Letra»", "Mientras suena, muestra la línea de la letra sincronizada. Apagado: el widget solo muestra la portada", s.lockLyrics) { s.lockLyrics = it }
+    Note("Android solo permite widgets en la pantalla de bloqueo en algunos dispositivos (tablets con Android 14 o más y los teléfonos de las versiones nuevas). Donde no se pueda, el widget funciona igual en la pantalla de inicio.")
     Note("Si tu launcher no deja agregarlos desde acá: mantené apretada la pantalla de inicio → Widgets → Arcadia.")
 }

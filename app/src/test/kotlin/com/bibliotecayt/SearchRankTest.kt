@@ -42,7 +42,7 @@ class SearchRankTest {
     }
 
     @Test fun rankBonusShape() {
-        assertEquals(12.0, rankBonus(0), 0.0); assertEquals(0.0, rankBonus(8), 0.0); assertEquals(0.0, rankBonus(50), 0.0)
+        assertEquals(30.0, rankBonus(0), 0.0); assertTrue(rankBonus(8) < 7.0); assertTrue(rankBonus(50) < 0.01)
         assertTrue(rankBonus(1) > rankBonus(2))
     }
 
@@ -60,5 +60,36 @@ class SearchRankTest {
         assertEquals(listOf("UC1"), relevantArtists("pink floyd", hits).map { it.browseId })
         assertEquals(emptyList<ArtistHit>(), relevantArtists("money", listOf(ArtistHit("Pink Floyd", "UC1", ""))))
         assertEquals(listOf("UC1"), relevantArtists("pink floyd money", hits).map { it.browseId })
+    }
+
+    private fun r(id: String, title: String, artist: String, album: String? = "Album", dur: Long = 200) = Remote(id, title, artist, album, dur, "")
+
+    @Test fun remasterTagsDoNotHurtThePopularVersion() {
+        assertEquals("Money", cleanRankTitle("Money (2011 Remastered Version)"))
+        assertEquals("Money", cleanRankTitle("Money - 2011 Remaster"))
+        assertEquals("Money", cleanRankTitle("Money [Official Audio]"))
+        assertEquals("Money (Live)", cleanRankTitle("Money (Live)"))            // en vivo SÍ cambia la canción
+        val pop = r("a", "Money (2011 Remastered Version)", "Pink Floyd")
+        val obscure = r("b", "Money", "Nobody Band")
+        // la popular (primera de YouTube Music) gana aunque su título traiga la aclaración
+        assertEquals("a", orderResults("money", listOf(pop, obscure), null).first().id)
+    }
+
+    @Test fun whatYouListenToBreaksTies() {
+        val a = r("a", "Bohemian Rhapsody", "Queen"); val b = r("b", "Bohemian Rhapsody", "Some Cover Band")
+        val aff = Affinity(mapOf(norm("Some Cover Band") to 40), mapOf("b" to 5))
+        assertEquals("b", orderResults("bohemian rhapsody", listOf(a, b), null, emptySet(), aff).first().id)
+        assertEquals("a", orderResults("bohemian rhapsody", listOf(a, b), null, emptySet(), null).first().id)     // sin gustos manda la posición
+    }
+
+    @Test fun popularityBonusDecaysSmoothly() {
+        assertTrue(rankBonus(0) > rankBonus(1) && rankBonus(1) > rankBonus(5) && rankBonus(5) > rankBonus(19))
+        assertTrue(rankBonus(0) >= 29.9 && rankBonus(19) > 0.0)
+    }
+
+    @Test fun clipsAndVideosWithoutAlbumRankBelowOfficialSongs() {
+        val off = r("a", "Hello", "Adele", "25"); val vid = r("b", "Hello", "Fan Channel", null); val clip = r("c", "Hello", "Adele", "25", 20)
+        val order = orderResults("hello", listOf(vid, clip, off), null).map { it.id }
+        assertEquals("a", order.first())
     }
 }

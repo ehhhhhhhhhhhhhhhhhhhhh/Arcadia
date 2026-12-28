@@ -110,7 +110,7 @@ private fun isVideoUrl(u: String) =
 @Composable
 fun BrowserScreen(onDownload: (String) -> Unit) {
     val ctx = LocalContext.current
-    BackHandler(enabled = BrowserState.canBack) { BrowserState.back() }
+    BackHandler(enabled = BrowserState.canBack && !PlayerUi.open) { BrowserState.back() }
     var choose by remember { mutableStateOf<String?>(null) }
 
     Box(Modifier.fillMaxSize()) {

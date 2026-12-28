@@ -14,6 +14,17 @@ class StorageReport(
     val orphanMedia: List<FileEntry>
 )
 
+/** Descargas sin uso hace mucho (ver [staleDownloads]); las favoritas no entran. */
+suspend fun staleTracks(): List<Track> = withContext(Dispatchers.IO) {
+    val dao = App.db.dao()
+    val played = dao.playedOnce().associate { it.videoId to it.lastAt }
+    val favs = dao.songsOnce().filter { it.playlistId == FAV_ID }.map { it.videoId }.toSet()
+    val tracks = dao.musicOnce().filter { it.videoId.isNotBlank() }
+    val stale = staleDownloads(tracks.map { StaleCand(it.videoId, it.sizeBytes, lastUsedAt(it.addedAt, played[it.videoId])) }, System.currentTimeMillis(), STALE_DAYS, favs)
+    val byId = tracks.associateBy { it.videoId }
+    stale.mapNotNull { byId[it.videoId] }
+}
+
 /** Limpieza de espacio. Primero se mide ([scan]) y se muestra; solo se borra lo que el usuario tilda ([clean]). */
 object Storage {
     suspend fun scan(): StorageReport = withContext(Dispatchers.IO) {

@@ -15,6 +15,9 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.bibliotecayt.App
+import com.bibliotecayt.data.Undo
+import com.bibliotecayt.data.Feedback
+import com.bibliotecayt.data.orderAfterShuffleOff
 import com.bibliotecayt.data.LibSong
 import com.bibliotecayt.data.Online
 import com.bibliotecayt.data.Reco
@@ -276,13 +279,13 @@ object PlayerController {
         else c.addMediaItems(c.currentMediaItemIndex + 1, items)
     }
 
-    fun playNextTracks(t: List<Track>) = ctl { addAfterCurrent(it, t.map { x -> toItem(x) }) }
-    fun playNextRemote(r: Remote) = ctl { addAfterCurrent(it, listOf(toItemSmart(r))) }
-    fun enqueueTracks(t: List<Track>) = ctl { c ->
+    fun playNextTracks(t: List<Track>) = ctl { Feedback.pop(Feedback.Kind.NEXT); addAfterCurrent(it, t.map { x -> toItem(x) }) }
+    fun playNextRemote(r: Remote) = ctl { Feedback.pop(Feedback.Kind.NEXT); addAfterCurrent(it, listOf(toItemSmart(r))) }
+    fun enqueueTracks(t: List<Track>) = ctl { c -> Feedback.pop(Feedback.Kind.QUEUE);
         val items = t.map { toItem(it) }
         if (c.mediaItemCount == 0) { c.setMediaItems(items); c.prepare(); c.play() } else c.addMediaItems(items)
     }
-    fun enqueue(r: Remote) = ctl { c ->
+    fun enqueue(r: Remote) = ctl { c -> Feedback.pop(Feedback.Kind.QUEUE);
         c.addMediaItem(toItemSmart(r))
         if (c.mediaItemCount == 1) { c.prepare(); c.play() }
     }
@@ -297,9 +300,13 @@ object PlayerController {
             if (cur + 1 < n) c.replaceMediaItems(cur + 1, n, (cur + 1 until n).map { c.getMediaItemAt(it) }.shuffled())
         } else {
             shuffle = false
-            val rank = originalOrder.withIndex().associate { it.value to it.index }
-            if (cur + 1 < n) c.replaceMediaItems(cur + 1, n,
-                (cur + 1 until n).map { c.getMediaItemAt(it) }.sortedBy { rank[it.mediaId] ?: Int.MAX_VALUE })
+            if (cur + 1 < n) {
+                val rest = (cur + 1 until n).map { c.getMediaItemAt(it) }
+                val byId = rest.groupBy { it.mediaId }.mapValues { ArrayDeque(it.value) }      // una canción repetida en la cola no se pierde
+                val order = orderAfterShuffleOff(rest.map { it.mediaId }, originalOrder, c.currentMediaItem?.mediaId)
+                val sorted = order.mapNotNull { byId[it]?.removeFirstOrNull() }
+                c.replaceMediaItems(cur + 1, n, if (sorted.size == rest.size) sorted else rest)
+            }
         }
         PlayState.saveShuffle(shuffle, originalOrder)
     }
@@ -401,8 +408,37 @@ object PlayerController {
 
     fun skipTo(i: Int) = ctl { it.seekToDefaultPosition(i); it.play() }
     fun moveQueue(from: Int, to: Int) = ctl { it.moveMediaItem(from, to) }
-    fun removeFromQueue(i: Int) = ctl { it.removeMediaItem(i) }
-    fun toggle() = ctl { if (it.isPlaying) it.pause() else it.play() }
+    /** Saca la canción [i] de la cola y deja un aviso para deshacer (la vuelve a poner en el mismo lugar). */
+    fun removeFromQueue(i: Int) = ctl { c ->
+        val item = if (i in 0 until c.mediaItemCount) c.getMediaItemAt(i) else null
+        c.removeMediaItem(i)
+        if (item != null) Undo.offer("Se quitó de la cola «${item.mediaMetadata.title ?: "canción"}»") {
+            ctl { it.addMediaItem(i.coerceIn(0, it.mediaItemCount), item) }
+        }
+    }
+    private var fadeJob: Job? = null
+
+    /** Play/pausa. Con el ajuste activo, al pausar el volumen baja en unos 0,3 s; tocar play durante el fundido lo cancela y sigue sonando. */
+    fun toggle() = ctl { c ->
+        if (fadeJob?.isActive == true) {                       // se arrepintió: sigue sonando
+            fadeJob?.cancel(); c.volume = 1f
+        } else if (c.isPlaying) {
+            if (App.settings.pauseFade) fadePause(c) else c.pause()
+        } else {
+            c.volume = 1f; c.play()
+        }
+    }
+
+    private fun fadePause(c: MediaController) {
+        fadeJob?.cancel()
+        fadeJob = App.scope.launch(Dispatchers.Main) {
+            val steps = 8
+            try {
+                for (i in 1..steps) { c.volume = 1f - i / steps.toFloat(); delay(36) }
+                c.pause()
+            } finally { c.volume = 1f }          // también si se cancela: nunca queda el volumen en cero
+        }
+    }
     fun pause() { controller?.pause() }
     fun next() = ctl { it.seekToNext() }
     fun prev() = ctl { it.seekToPrevious() }

@@ -117,6 +117,21 @@ object Online {
     @Volatile private var heardSet: Set<String> = emptySet()
 
     /** Se recalcula solo cuando cambia la biblioteca (antes se normalizaban TODOS los artistas en cada búsqueda). */
+    @Volatile private var affinityAt = 0L
+    @Volatile private var affinityVal: Affinity? = null
+
+    /** Tus gustos (reproducciones por artista y canción). Se arma una vez por minuto como mucho: la búsqueda no espera a la base de datos cada vez. */
+    private suspend fun affinity(): Affinity? {
+        val now = System.currentTimeMillis()
+        affinityVal?.let { if (now - affinityAt < 60_000L) return it }
+        return try {
+            val rows = App.db.dao().topPlayed(600)
+            val byArtist = HashMap<String, Int>(); val bySong = HashMap<String, Int>()
+            for (r in rows) { byArtist.merge(norm(r.artist), r.plays, Int::plus); bySong[r.videoId] = r.plays }
+            Affinity(byArtist, bySong).also { affinityVal = it; affinityAt = now }
+        } catch (e: Exception) { affinityVal }
+    }
+
     private fun heardArtists(): Set<String> {
         val lib = Store.library.value ?: return emptySet()
         if (lib === heardFor) return heardSet
@@ -167,7 +182,8 @@ object Online {
             }
             val songs = sd.await()
             val heard = heardArtists()
-            val first = withContext(Dispatchers.Default) { orderResults(q, songs, null, heard) }
+            val aff = affinity()
+            val first = withContext(Dispatchers.Default) { orderResults(q, songs, null, heard, aff) }
             if (first.isNotEmpty()) onPartial(SearchBundle(first, emptyList(), emptyList()))        // ya se puede ver y tocar
             val albumHits = ad.await()
             val artistHits = rd.await()
@@ -178,7 +194,7 @@ object Online {
                     try { withContext(Dispatchers.IO) { InnerTube.albumTracks(b.browseId, b.name, b.artist) } } catch (e: NetBlocked) { throw e } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
                 }
             }
-            val ordered = if (albumTracks != null) withContext(Dispatchers.Default) { orderResults(q, songs, albumTracks, heard) } else first
+            val ordered = if (albumTracks != null) withContext(Dispatchers.Default) { orderResults(q, songs, albumTracks, heard, aff) } else first
             val finalSongs = when {
                 ordered.isNotEmpty() -> ordered
                 ytdlpBackup -> flat("ytsearch20:$q", 20, query = q)     // respaldo: la búsqueda de YouTube Music no devolvió nada

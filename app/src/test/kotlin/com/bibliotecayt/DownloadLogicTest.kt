@@ -77,4 +77,13 @@ class DownloadLogicTest {
         assertFalse(useFastDownload(true, false, "opus", true))
         assertFalse(useFastDownload(true, false, "m4a", false))      // sin id de video válido no hay fuente directa
     }
+
+    @Test fun veryShortVideosAreNotRejectedByFixedThresholds() {
+        assertTrue(validateDownload(20_000, null, 4).ok)            // 4 s, duración ilegible, ~20 KB: antes «No se pudo leer el archivo»
+        assertTrue(validateDownload(12_000, 0.6, 1).ok)             // clip de 1 s: antes «no tiene audio»
+        assertTrue(validateDownload(3_000, 2.0, 2).ok)              // 2 s de audio liviano: antes «vacío o incompleto»
+        assertFalse(validateDownload(900, null, 3).ok)              // un archivo realmente vacío sigue rechazándose
+        assertFalse(validateDownload(12_000, 0.6, 30).ok)           // en uno largo, 0,6 s sí es un error
+        assertFalse(validateDownload(5_000, null, 0).ok)            // sin duración esperada rigen los umbrales de siempre
+    }
 }

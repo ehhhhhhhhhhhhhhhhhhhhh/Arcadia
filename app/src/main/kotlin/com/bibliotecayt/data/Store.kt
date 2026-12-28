@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.bibliotecayt.App
+import com.bibliotecayt.ui.PlayerUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -103,30 +104,58 @@ object Nav {
     /** Clave de la pestaña a la que hay que ir (la consume AppRoot). */
     var request by mutableStateOf<String?>(null)
 
+    /** Pestaña que se está viendo (la mantiene AppRoot). */
+    var currentTab: String = ""
+    /** Se va a un artista/álbum DESDE el reproductor: «Atrás» tiene que volver a abrirlo. */
+    var fromPlayer = false
+    /** Al volver a una pestaña, el reproductor que se reabre no debe cerrarse por el pedido de cambio de pestaña. */
+    var keepPlayer = false
+
+    private class Place(val tab: String, val section: Int, val artist: String?, val album: String?, val playlist: Long?, val player: Boolean)
+    private val trail = ArrayList<Place>()
+
     private fun classic() = App.settings.navStyle == "classic"
+
+    /** Apila DÓNDE estás antes de ir a otro lado: es lo que «Atrás» recupera (otra pestaña, otra pantalla o el reproductor). */
+    private fun remember() {
+        val p = Place(currentTab, UiState.libSection, UiState.artistKey, UiState.albumKey, UiState.playlistId, PlayerUi.open || fromPlayer)
+        fromPlayer = false
+        trail.lastOrNull()?.let { l ->
+            if (l.tab == p.tab && l.artist == p.artist && l.album == p.album && l.playlist == p.playlist && l.player == p.player) return
+        }
+        trail.add(p)
+        if (trail.size > 24) trail.removeAt(0)
+    }
+
+    /** Navegación hecha por el usuario con la barra de pestañas: el historial de «Atrás» empieza de cero. */
+    fun clearTrail() { trail.clear(); fromPlayer = false }
+
+    /** Atrás: vuelve al lugar anterior de verdad; sin historial hace [fallback] (cerrar la pantalla actual). */
+    fun back(fallback: () -> Unit) {
+        val p = trail.removeLastOrNull() ?: run { fallback(); return }
+        UiState.returnArtist = null
+        UiState.artistKey = p.artist; UiState.albumKey = p.album; UiState.playlistId = p.playlist
+        UiState.libSection = p.section
+        if (p.tab.isNotEmpty() && p.tab != currentTab) { keepPlayer = p.player; request = p.tab }
+        if (p.player) PlayerUi.open = true
+    }
 
     fun goTo(tabKey: String) { request = tabKey }
 
     fun openAlbum(key: String) {
+        remember()
         UiState.returnArtist = null
         UiState.artistKey = null; UiState.playlistId = null
         UiState.albumKey = key
         if (classic()) { UiState.libSection = 1; goTo("library") } else goTo("albums")
     }
 
-    /** Abre un álbum desde un artista: el botón Volver regresa al artista (ver [backFromAlbum]). */
-    fun openAlbumFromArtist(browseId: String, artistKey: String) {
-        openRemoteAlbum(browseId)
-        UiState.returnArtist = artistKey
-    }
+    /** Abre un álbum desde un artista: «Atrás» regresa al artista (queda apilado por [openAlbum]). */
+    fun openAlbumFromArtist(browseId: String, artistKey: String) { openRemoteAlbum(browseId) }
 
-    /** Cierra la pantalla de un álbum; si venía de un artista, vuelve a él. */
-    fun backFromAlbum() {
-        UiState.albumKey = null
-        val r = UiState.returnArtist
-        UiState.returnArtist = null
-        if (r != null) openArtist(r)
-    }
+    fun backFromAlbum() = back { UiState.albumKey = null }
+    fun backFromArtist() = back { UiState.artistKey = null }
+    fun backFromList() = back { UiState.playlistId = null }
 
     /** Un álbum de YouTube Music que todavía no está en tu biblioteca (se ve completo para escuchar o descargar). */
     fun openRemoteAlbum(browseId: String) = openAlbum("yt:$browseId")
@@ -135,12 +164,14 @@ object Nav {
     fun openRemoteArtist(name: String, browseId: String) = openArtist("ya:$browseId:$name")
 
     fun openArtist(key: String) {
+        remember()
         UiState.albumKey = null; UiState.playlistId = null
         UiState.artistKey = key
         if (classic()) { UiState.libSection = 2; goTo("library") } else goTo("artists")
     }
 
     fun openList(id: Long) {
+        remember()
         UiState.albumKey = null; UiState.artistKey = null
         UiState.playlistId = id
         if (classic()) { UiState.libSection = 0; goTo("library") } else goTo("lists")

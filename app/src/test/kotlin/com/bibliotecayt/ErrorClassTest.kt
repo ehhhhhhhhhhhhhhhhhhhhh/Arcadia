@@ -20,7 +20,8 @@ class ErrorClassTest {
     }
 
     @Test fun extractionFailuresAreToldApart() {
-        assertEquals(AudioError.AUTH, c(msg = "Sign in to confirm you're not a bot", ext = true))
+        assertEquals(AudioError.BOT_WALL, c(msg = "Sign in to confirm you're not a bot", ext = true))
+        assertEquals(AudioError.AUTH, c(msg = "ERROR: Private video. Sign in if you've been granted access", ext = true))
         assertEquals(AudioError.NO_FORMATS, c(msg = "Requested format is not available", ext = true))
         assertEquals(AudioError.TIMEOUT, c(msg = "yt-dlp timed out", ext = true))
         assertEquals(AudioError.NETWORK, c(msg = "Unable to resolve host", ext = true))
@@ -53,7 +54,8 @@ class ErrorClassTest {
         assertTrue(AudioError.CACHE.purgesSongCache())
         assertFalse(AudioError.NETWORK.purgesSongCache())
         assertTrue(AudioError.NETWORK.isTransient())
-        assertFalse(AudioError.AUTH.isTransient())
+        assertFalse(AudioError.AUTH.isTransient()); assertFalse(AudioError.BOT_WALL.isTransient())
+        assertEquals(FailKind.BLOCKED, AudioError.BOT_WALL.toFailKind()); assertEquals(FailKind.RESTRICTED, AudioError.AUTH.toFailKind())
     }
 
     @Test fun everyErrorHasAKindAndALabel() {
