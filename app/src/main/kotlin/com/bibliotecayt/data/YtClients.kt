@@ -10,10 +10,10 @@ package com.bibliotecayt.data
 
 /** Clientes que se prueban, de los más baratos a los más pesados (los nombres inválidos solo generan un aviso en yt-dlp). */
 // «default,-tv_samsung»: los clientes por defecto SIN tv_samsung (el que exige resolver el desafío pesado de JavaScript); lo que queda no lo necesita.
-val CLIENT_CANDIDATES = listOf("default,-tv_samsung", "tv", "web_embedded", "mweb", "web_safari", "ios")
+val CLIENT_CANDIDATES = listOf("default,-tv_samsung", "visionos", "tv", "web_embedded", "mweb", "web_safari", "ios")
 
 /** Clientes que se usan en los peldaños de la escalera, en orden de preferencia inicial («default» = los de yt-dlp). */
-val RUNG_POOL = listOf("default", "web_embedded", "mweb", "tv", "ios")
+val RUNG_POOL = listOf("default", "visionos", "web_embedded", "mweb", "tv", "ios")
 
 /**
  * Qué clientes anduvieron o fallaron hace poco en ESTA conexión. YouTube pide «no soy un bot» según la red y el momento: un cliente que

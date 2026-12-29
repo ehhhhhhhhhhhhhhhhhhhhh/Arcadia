@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.ui.text.withLink
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,28 +73,6 @@ private fun subOf(s: LibSong): String {
     if (st.rowDuration && s.durationSec > 0) parts.add(fmtDuration(s.durationSec))
     if (st.rowQuality) s.track?.quality?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
     return parts.joinToString(" · ")
-}
-
-/**
- * Igual que [subOf], pero con el artista y el álbum tocables (sin subrayado ni color: se nota solo al tocar).
- * Si el ajuste está apagado, o la fila no tiene artista conocido, es texto común.
- */
-@Composable
-private fun subAnnotated(s: LibSong): androidx.compose.ui.text.AnnotatedString {
-    val st = App.settings
-    val plain = subOf(s)
-    if (!st.rowTapLinks || s.artist.isBlank() || !plain.startsWith(s.artist)) return androidx.compose.ui.text.AnnotatedString(plain)
-    return androidx.compose.ui.text.buildAnnotatedString {
-        withLink(androidx.compose.ui.text.LinkAnnotation.Clickable("artist") { Nav.openArtist(norm(s.artist)) }) { append(s.artist) }
-        var rest = plain.removePrefix(s.artist)
-        val alb = s.album
-        if (st.rowAlbum && !alb.isNullOrBlank() && rest.startsWith(" · $alb")) {
-            append(" · ")
-            withLink(androidx.compose.ui.text.LinkAnnotation.Clickable("album") { Nav.openAlbum(norm(s.artist) + "\u0001" + norm(alb)) }) { append(alb) }
-            rest = rest.removePrefix(" · $alb")
-        }
-        append(rest)
-    }
 }
 
 // ---------------- canciones de la biblioteca (descargadas o de la nube) ----------------
@@ -172,7 +149,7 @@ fun SongRow(
                     Icon(Icons.Default.MoveToInbox, "Importada de otro lado", Modifier.padding(start = if (st.showDownloadBadge && (s.downloaded || s.videoId in active)) 4.dp else 0.dp).size(13.dp),
                         tint = MaterialTheme.colorScheme.primary)
                 }
-                Text(subAnnotated(s), Modifier.padding(start = if ((st.showDownloadBadge && (s.downloaded || s.videoId in active)) || (st.importMarker && (s.videoId.startsWith("loc_") || s.videoId in LocalImported.current))) 4.dp else 0.dp),
+                Text(subOf(s), Modifier.padding(start = if ((st.showDownloadBadge && (s.downloaded || s.videoId in active)) || (st.importMarker && (s.videoId.startsWith("loc_") || s.videoId in LocalImported.current))) 4.dp else 0.dp),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

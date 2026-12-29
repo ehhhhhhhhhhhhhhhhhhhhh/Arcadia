@@ -184,8 +184,27 @@ fun probeVerdict(code: Int?, contentType: String?, timedOut: Boolean): ProbeVerd
 /** Resultado de la petición mínima (Range 0-1) a la URL de audio. */
 fun urlLooksAlive(code: Int, contentType: String?): Boolean {
     if (code != 200 && code != 206) return false
-    val ct = contentType?.lowercase() ?: return true
-    return ct.startsWith("audio/") || ct.startsWith("video/") || ct.startsWith("application/octet-stream")
+    return isAudioContentType(contentType)
+}
+
+/** ¿La respuesta trae audio (o video con audio)? Sin dato se acepta. Una lista HLS/DASH o una página de error, no. */
+fun isAudioContentType(contentType: String?): Boolean {
+    val ct = contentType?.lowercase()?.trim() ?: return true
+    if ("mpegurl" in ct) return false                                   // «audio/mpegurl» también es una lista, no audio
+    return ct.isEmpty() || ct.startsWith("audio/") || ct.startsWith("video/") || ct.startsWith("application/octet-stream")
+}
+
+/** false si la dirección es una lista de reproducción (HLS/DASH) y no el archivo de audio. */
+fun isDirectAudioUrl(url: String): Boolean {
+    val u = url.lowercase()
+    val path = u.substringBefore('?')
+    return !("/manifest/" in path || "hls_playlist" in path || "hls_variant" in path || path.endsWith(".m3u8") || path.endsWith(".mpd"))
+}
+
+/** ¿Lo guardado al principio de una canción es en realidad una lista o una página, no audio? */
+fun looksLikeNonMedia(head: ByteArray): Boolean {
+    val t = String(head, 0, minOf(head.size, 64), Charsets.ISO_8859_1).trimStart('\uFEFF', ' ', '\r', '\n', '\t').lowercase()
+    return t.startsWith("#extm3u") || t.startsWith("<?xml") || t.startsWith("<mpd") || t.startsWith("<!doctype") || t.startsWith("<html")
 }
 
 /** Caché de URL guardada en disco: sobrevive si Android cierra el proceso y la reproducción se reanuda enseguida. */
@@ -241,6 +260,12 @@ object ResolveStats {
  * que cada canción pagaba dos ejecuciones completas (~18 s de media).
  * La caché de yt-dlp (el código del reproductor de YouTube) va a una carpeta propia y persistente: sin ella se vuelve a bajar.
  */
+/**
+ * Solo archivos de audio que se bajan derecho por http. YouTube a veces ofrece únicamente listas de reproducción (HLS/DASH): el
+ * reproductor no puede abrirlas y antes quedaban guardadas en la caché como si fueran la canción («formato incompatible» en bucle).
+ */
+private const val DIRECT = "[protocol^=http][protocol!*=dash]"
+
 fun ytdlpOptions(quality: String, cacheDir: String): List<Pair<String, String?>> = listOf(
     "--no-playlist" to null,
     "--no-warnings" to null,
@@ -248,9 +273,9 @@ fun ytdlpOptions(quality: String, cacheDir: String): List<Pair<String, String?>>
     "--extractor-retries" to "1",
     "--cache-dir" to cacheDir,
     "-f" to when (quality) {
-        "low" -> "worstaudio[ext=m4a]/worstaudio/worst[acodec!=none]"
-        "normal" -> "bestaudio[abr<=130][ext=m4a]/bestaudio[abr<=130]/bestaudio[ext=m4a]/bestaudio/best[acodec!=none]"
-        else -> "bestaudio[ext=m4a]/bestaudio/best[acodec!=none]"
+        "low" -> "worstaudio[ext=m4a]$DIRECT/worstaudio$DIRECT/worst[acodec!=none]$DIRECT"
+        "normal" -> "bestaudio[abr<=130][ext=m4a]$DIRECT/bestaudio[abr<=130]$DIRECT/bestaudio[ext=m4a]$DIRECT/bestaudio$DIRECT/best[acodec!=none]$DIRECT"
+        else -> "bestaudio[ext=m4a]$DIRECT/bestaudio$DIRECT/best[acodec!=none]$DIRECT"
     },
 )
 
@@ -266,7 +291,7 @@ fun ytdlpOptions(quality: String, cacheDir: String): List<Pair<String, String?>>
  */
 fun ytdlpOptionsFor(s: Strategy, quality: String, cacheDir: String, client: String? = null): List<Pair<String, String?>> {
     val base = ytdlpOptions(quality, cacheDir)
-    val withFormat = if (s == Strategy.YTDLP_COMPAT) base.filter { it.first != "-f" } + ("-f" to "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best[acodec!=none]") else base
+    val withFormat = if (s == Strategy.YTDLP_COMPAT) base.filter { it.first != "-f" } + ("-f" to "bestaudio[ext=webm]$DIRECT/bestaudio[ext=m4a]$DIRECT/bestaudio$DIRECT/best[acodec!=none]$DIRECT") else base
     return if (client != null && client != "default" && validClient(client)) withFormat + ("--extractor-args" to clientArg(client)) else withFormat
 }
 

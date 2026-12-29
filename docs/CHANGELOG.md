@@ -1,3 +1,23 @@
+# Arcadia 7.0.1
+
+**No se compiló ni se probó en un celular** (sin Android SDK ni YouTube en este entorno); solo pruebas JVM y verificaciones estáticas.
+
+## Reproducción
+- Causa principal, deducida del diagnóstico y del código: yt-dlp podía entregar una lista HLS en vez del archivo (el reproductor no incluye HLS). La comprobación la rechazaba con el texto engañoso «respondió HTTP 206»; la precarga no la comprobaba y la guardaba en la caché, de donde cada reintento volvía a leerla («formato o códec incompatible»).
+- Ahora solo se piden formatos de descarga directa; el reproductor y la caché rechazan lo que no sea audio; al abrir se borra lo que no sea audio; un error de lectura del formato limpia la canción.
+- Un enlace que no sirve marca al cliente de YouTube que lo dio: el siguiente peldaño usa otro (antes repetía el mismo). Se sumó el cliente `visionos`.
+- «Medir y optimizar yt-dlp» usa el mismo criterio que el reproductor; la elección guardada y los enlaces guardados se descartan al actualizar.
+- Si fallan todas las formas de obtener el audio se reintenta una sola vez.
+- La precarga cede si pedís una canción mientras se preparaba.
+- Límite conocido: si para un video YouTube solo ofreciera listas HLS en todos los clientes, esa canción no se puede reproducir.
+
+## Final de las canciones
+- Se dejó de usar el recorte de silencios de Media3, que actuaba en toda la canción (microcortes).
+- «Sin pausas» y «Fundido» recortan solo al final: lo muy bajo se retiene y, si vuelve a sonar algo, se entrega intacto. Al terminar se conserva la última nota hasta que deja de oírse (una nota colgada se desvanece tras 5 s) y se descarta el silencio. Ya no recorta silencios al principio de la siguiente.
+
+## Filas
+- Se quitaron el artista y álbum tocables en las filas y su ajuste.
+
 # Arcadia 7.0.0
 
 - Descargas de listas largas: freno automático ante el aviso anti-bot (cola de a una con pausas, reintento desde la cola), falso «carpeta no disponible» corregido, avisos agrupados, lectura de links con el mismo cliente/JS/caché que el reproductor.

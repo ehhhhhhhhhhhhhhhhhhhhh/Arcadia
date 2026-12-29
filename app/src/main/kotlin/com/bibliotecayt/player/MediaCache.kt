@@ -23,6 +23,8 @@ import com.bibliotecayt.data.NetPolicy
 import com.bibliotecayt.data.Security
 import com.bibliotecayt.data.mediaCacheKey
 import com.bibliotecayt.data.isComplete
+import com.bibliotecayt.data.isAudioContentType
+import com.bibliotecayt.data.looksLikeNonMedia
 import com.bibliotecayt.data.playMetrics
 import java.io.File
 
@@ -36,6 +38,21 @@ object MediaCache {
     val cache: SimpleCache by lazy {
         val dir = File(App.instance.cacheDir, "media").apply { mkdirs() }
         SimpleCache(dir, LeastRecentlyUsedCacheEvictor(App.settings.cacheMb * 1024L * 1024L), StandaloneDatabaseProvider(App.instance))
+    }
+
+    /** Quita lo guardado que no es audio (listas HLS o páginas que versiones anteriores tomaron por la canción). Llamar fuera del hilo principal. */
+    fun sweepNonMedia() {
+        runCatching {
+            for (key in cache.keys.toList()) {
+                if (!key.startsWith("ytstream:")) continue
+                runCatching {
+                    val first = cache.getCachedSpans(key).firstOrNull { it.position == 0L }?.file ?: return@runCatching
+                    val head = ByteArray(64)
+                    val n = first.inputStream().use { it.read(head) }
+                    if (n > 0 && looksLikeNonMedia(head.copyOf(n))) cache.removeResource(key)
+                }
+            }
+        }
     }
 
     fun usedBytes(): Long = runCatching { cache.cacheSpace }.getOrDefault(0L)
@@ -83,6 +100,8 @@ object MediaCache {
         override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
     }
 
+    private fun audioOnly(http: DataSource.Factory) = DataSource.Factory { AudioOnlyDataSource(http.createDataSource()) }
+
     /** ytstream:<id> -> (caché) -> resolver de URL -> HTTP */
     fun streamFactory(module: String = "stream"): CacheDataSource.Factory {
         val http = DefaultHttpDataSource.Factory()
@@ -92,7 +111,7 @@ object MediaCache {
         return CacheDataSource.Factory()
             .setCache(cache)
             .setCacheKeyFactory(cacheKey)
-            .setUpstreamDataSourceFactory(ResolvingDataSource.Factory(DefaultDataSource.Factory(App.instance, http), StreamResolver))
+            .setUpstreamDataSourceFactory(ResolvingDataSource.Factory(DefaultDataSource.Factory(App.instance, audioOnly(http)), StreamResolver))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
             .setEventListener(object : CacheDataSource.EventListener {
                 override fun onCachedBytesRead(cacheSizeBytes: Long, cachedBytesRead: Long) { playMetrics.addCacheRead(cachedBytesRead) }
@@ -106,13 +125,34 @@ object MediaCache {
             .setUserAgent(InnerTube.UA_VR).setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(12_000).setReadTimeoutMs(20_000)
             .setTransferListener(MeterListener(module))
-        return ResolvingDataSource.Factory(DefaultDataSource.Factory(App.instance, http), StreamResolver)
+        return ResolvingDataSource.Factory(DefaultDataSource.Factory(App.instance, audioOnly(http)), StreamResolver)
     }
 
     /** La precarga la lleva [Prefetcher] (una cola, prioridades, cancelación y verificación); esto se conserva por compatibilidad. */
     fun prefetch(id: String) {
         Prefetcher.request(id, App.settings.prefetchMode == "full", App.settings.prefetchSeconds)
     }
+}
+
+/** No deja pasar (ni guardar en la caché) una respuesta que no sea audio: lista HLS/DASH, página de error, etc. */
+@OptIn(UnstableApi::class)
+private class AudioOnlyDataSource(private val inner: DataSource) : DataSource {
+    override fun addTransferListener(l: TransferListener) = inner.addTransferListener(l)
+
+    override fun open(dataSpec: DataSpec): Long {
+        val length = inner.open(dataSpec)
+        val type = inner.responseHeaders.entries.firstOrNull { (it.key as String?)?.equals("Content-Type", true) == true }?.value?.firstOrNull()
+        if (!isAudioContentType(type)) {
+            runCatching { inner.close() }
+            throw java.io.IOException("La URL de audio no es audio ($type)")
+        }
+        return length
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = inner.read(buffer, offset, length)
+    override fun getUri(): Uri? = inner.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = inner.responseHeaders
+    override fun close() = inner.close()
 }
 
 /** Usa la caché solo para el streaming; los archivos locales se leen directo (sin duplicar espacio). */

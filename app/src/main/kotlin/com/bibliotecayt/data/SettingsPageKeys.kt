@@ -9,7 +9,7 @@ object SettingsPageKeys {
         "lib" to listOf("azindex", "fastscroll", "azletters", "azrail", "azstyle", "longpress", "sortasc", "sortkey", "sortsym"),
         "albums" to listOf("albauto", "albplay", "acols", "albbtn", "albfilter", "albsave", "albsongs", "albsort", "cratio", "albcount", "cartist", "ctitle", "singles"),
         "artists" to listOf("artprof", "radioon", "artmode", "artsort", "radiomode", "radiosmart"),
-        "songs" to listOf("covautob", "dfields", "impmark", "menuhidden", "menuorder", "npfx", "pinfo", "ralbum", "rdur", "rgenre", "rquality", "rtaplinks", "rthumbs", "rtrack", "ryear"),
+        "songs" to listOf("covautob", "dfields", "impmark", "menuhidden", "menuorder", "npfx", "pinfo", "ralbum", "rdur", "rgenre", "rquality", "rthumbs", "rtrack", "ryear"),
         "lists" to listOf("hidsys", "mppref", "recentlim"),
         "likes" to listOf("autodl", "heartact", "dlbadge", "chk_del"),
         "player" to listOf("trans", "fadesec", "normvol", "pbganim", "screenon", "mininext", "miniprog", "part", "pbgint", "pbgmode", "pbgsrc", "pdl", "pradius", "prevsec", "resume", "seekbtn", "seeksec"),

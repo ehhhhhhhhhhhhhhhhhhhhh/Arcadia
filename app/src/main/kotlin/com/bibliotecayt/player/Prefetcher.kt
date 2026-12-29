@@ -132,7 +132,7 @@ object Prefetcher {
             else {
                 book.failed(id, System.currentTimeMillis())
                 val msg = e.message.orEmpty()
-                if ("403" in msg || "404" in msg || "410" in msg) StreamResolver.invalidate(id, useYtDlp = false)   // URL vencida: la próxima vez se pide otra
+                if ("403" in msg || "404" in msg || "410" in msg || "no es audio" in msg) StreamResolver.invalidate(id, useYtDlp = false)   // URL vencida: la próxima vez se pide otra
                 playMetrics.retry(id)
             }
         } finally {

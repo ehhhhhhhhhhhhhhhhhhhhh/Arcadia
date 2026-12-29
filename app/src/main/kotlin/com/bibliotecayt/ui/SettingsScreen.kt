@@ -407,11 +407,11 @@ private fun PlayerPage() {
     SectionTitle("Entre canciones")
     SChoice("Transición entre canciones", listOf(
         "Normal" to "normal",
-        "Sin pausas: recorta los silencios largos entre canciones" to "gapless",
+        "Sin pausas: pasa a la siguiente apenas termina el último sonido" to "gapless",
         "Fundido: baja el final y sube el comienzo (sin superponerlas)" to "fade"), TransitionMode.valid(s.transition)) { s.transition = it }
     if (TransitionMode.valid(s.transition) == TransitionMode.FADE) SChoice("Duración del fundido", listOf("2 s" to 2, "4 s" to 4, "6 s" to 6, "8 s" to 8), s.fadeSec) { s.fadeSec = it }
     SToggle("Normalizar el volumen", "Parejo entre canciones: baja las fuertes y sube un poco las bajas. Se ajusta en los primeros segundos de cada una", s.normalizeVolume) { s.normalizeVolume = it }
-    Note("«Sin pausas» solo recorta silencios de más de 1 segundo (la pausa dramática de una canción se respeta). No es un crossfade con superposición.")
+    Note("Solo se toca el final de la canción: la última nota se deja apagar (si queda colgada, se desvanece a los pocos segundos) y el silencio se salta. En el medio de la canción no se recorta nada. No es un crossfade con superposición.")
     SectionTitle("Botones")
     SToggle("Botones de adelantar y retroceder", null, s.seekButtons) { s.seekButtons = it }
     SChoice("Segundos de salto", listOf("5 s" to 5, "10 s" to 10, "15 s" to 15, "30 s" to 30), s.seekSeconds) { s.seekSeconds = it }

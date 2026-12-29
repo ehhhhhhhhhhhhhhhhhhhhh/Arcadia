@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 /** Cómo pasan las canciones una a otra. */
 object TransitionMode {
     const val NORMAL = "normal"      // como siempre
-    const val GAPLESS = "gapless"    // sin pausas: se recortan los silencios largos (sobre todo al final de una canción y al principio de la otra)
+    const val GAPLESS = "gapless"    // sin pausas: se recorta lo que sobra después del último sonido (ver TailLogic.kt)
     const val FADE = "fade"          // fundido: baja el final de una y sube el comienzo de la siguiente (sin superponerlas)
 
     val all = listOf(NORMAL, GAPLESS, FADE)
@@ -18,13 +18,9 @@ object TransitionMode {
 
     /** Duración del fundido en ms (0 = no hay fundido). */
     fun fadeMs(mode: String, seconds: Int): Long = if (valid(mode) == FADE) seconds.coerceIn(1, 12) * 1000L else 0L
-    /** ¿Hay que recortar silencios largos? (también con fundido: así no se suman silencios) */
+    /** ¿Hay que recortar el final? (también con fundido: así no se suman silencios) */
     fun trimSilence(mode: String) = valid(mode) != NORMAL
 }
-
-/** Duración mínima (µs) de un silencio para recortarlo, y lo que se deja de «colchón». Solo cae el silencio largo: las pausas musicales cortas se respetan. */
-const val TRIM_MIN_SILENCE_US = 1_200_000L
-const val TRIM_PADDING_US = 150_000L
 
 private fun smoothstep(x: Float): Float { val c = x.coerceIn(0f, 1f); return c * c * (3f - 2f * c) }
 

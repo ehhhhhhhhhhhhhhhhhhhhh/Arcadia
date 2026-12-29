@@ -59,7 +59,7 @@ class PlaybackRecoveryTest {
         assertFalse(step(FailKind.EXPIRED, 3).purgeCache)
         assertTrue(step(FailKind.BAD_DATA, 1).purgeCache)      // 6.4: caché mezclada o dañada se limpia ya en el primer intento
         assertTrue(step(FailKind.BAD_DATA, 2).purgeCache)
-        assertFalse(step(FailKind.INCOMPATIBLE, 1).purgeCache)
+        assertTrue(step(FailKind.INCOMPATIBLE, 1).purgeCache)     // lo que no se pudo leer no puede quedar en la caché
     }
 
     @Test fun maxAttemptsIsClamped() {

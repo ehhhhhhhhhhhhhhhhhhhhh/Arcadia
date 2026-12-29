@@ -46,7 +46,7 @@ object YtClientTuner {
                 val killer = watch.schedule(Runnable { runCatching { YoutubeDL.getInstance().destroyProcessById(pid) } }, TIMEOUT_S, TimeUnit.SECONDS)
                 try {
                     val req = StreamResolver.diagRequest("https://www.youtube.com/watch?v=$SAMPLE", Strategy.YTDLP,
-                        listOf("-f" to "bestaudio/best", "-g" to null), client = client)
+                        listOf("-g" to null), client = client)          // mismo formato que usa el reproductor
                     YoutubeDL.getInstance().execute(req, pid, null).out.lines().map { it.trim() }.firstOrNull { it.startsWith("https://") }
                 } finally { killer.cancel(false) }
             }

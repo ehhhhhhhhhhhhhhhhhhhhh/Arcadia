@@ -120,6 +120,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val local = DefaultDataSource.Factory(this)
         val stream = MediaCache.streamFactory()
+        Thread({ MediaCache.sweepNonMedia() }, "cache-sweep").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
         val router = DataSource.Factory { RouterDataSource(stream.createDataSource(), local.createDataSource()) }
 
         // Prioridad: que no se corte. Empieza a sonar con ~1,5 s cargado y, si se vacía el buffer, espera ~4 s antes de seguir
@@ -189,7 +190,7 @@ class PlaybackService : MediaSessionService() {
                     ?.let { playMetrics.httpError(vidErr, it.responseCode) }
                 playMetrics.retry(vidErr)
                 if (audioErr != AudioError.NETWORK && audioErr != AudioError.TIMEOUT) CrashLog.record("Reproducción: ${audioErr.label} (${error.errorCodeName})", error)
-                handleFailure(audioErr, hasFormatChange(error))
+                handleFailure(audioErr, hasFormatChange(error), generateSequence<Throwable>(error) { it.cause }.take(8).any { it is ResolveFailed })
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = scheduleSaveQueue()
@@ -269,16 +270,20 @@ class PlaybackService : MediaSessionService() {
                 } else delay(2500)
             }
         }
-        // Entre canciones: «sin pausas» recorta silencios largos; el fundido y la normalización los aplica la etapa de volumen (GainProcessor)
-        scope.launch { snapshotFlow { App.settings.transition }.collect { player.setSkipSilenceEnabled(com.bibliotecayt.data.TransitionMode.trimSilence(it)) } }
+        // Entre canciones: el recorte del final, el fundido y la normalización los aplica la etapa de audio de Arcadia (GainProcessor)
+        scope.launch { snapshotFlow { App.settings.transition }.collect { GainBus.trimTail = com.bibliotecayt.data.TransitionMode.trimSilence(it) } }
         scope.launch { snapshotFlow { App.settings.normalizeVolume }.collect { GainBus.normalize = it } }
         scope.launch {
             while (true) {
                 val fadeMs = com.bibliotecayt.data.TransitionMode.fadeMs(App.settings.transition, App.settings.fadeSec)
-                if (fadeMs > 0L && player.isPlaying) {
-                    GainBus.edge = com.bibliotecayt.data.edgeFade(player.currentPosition, player.duration.takeIf { it > 0 } ?: 0L, fadeMs)
-                    delay(120)
-                } else { GainBus.edge = 1f; delay(1000) }
+                val trim = com.bibliotecayt.data.TransitionMode.trimSilence(App.settings.transition)
+                if ((fadeMs > 0L || trim) && player.isPlaying) {
+                    val pos = player.currentPosition
+                    val dur = player.duration.takeIf { it > 0 } ?: 0L
+                    GainBus.tail = com.bibliotecayt.data.inTailZone(pos, dur)
+                    GainBus.edge = if (fadeMs > 0L) com.bibliotecayt.data.edgeFade(pos, dur, fadeMs) else 1f
+                    delay(if (fadeMs > 0L) 120 else 500)
+                } else { GainBus.edge = 1f; if (!trim) GainBus.tail = false; delay(1000) }
             }
         }
         PlaybackStatus.retryHook = { handler.post { manualRetry() } }
@@ -349,7 +354,7 @@ class PlaybackService : MediaSessionService() {
      * Una canción falló (o quedó cargando de más): reintenta en escalera (mismo enlace → enlace nuevo → yt-dlp), avisa qué pasa
      * y solo pasa a la siguiente después de agotar los intentos, y nunca en silencio. Con el salto automático apagado espera al usuario.
      */
-    private fun handleFailure(err: AudioError, formatChanged: Boolean = false) {
+    private fun handleFailure(err: AudioError, formatChanged: Boolean = false, ladderExhausted: Boolean = false) {
         val kindIn = err.toFailKind()
         val item = player.currentMediaItem ?: return
         val id = item.mediaId
@@ -376,7 +381,9 @@ class PlaybackService : MediaSessionService() {
             else -> kindIn
         }
         val attempt = (retries[id] ?: 0) + 1
-        val d0 = recoverStep(kind, attempt, s.retryAttempts, player.hasNextMediaItem(), s.autoSkipOnError, online, title)
+        // si ya fallaron TODAS las formas de conseguir el audio, se repite una sola vez: repetir más es esperar minutos para nada
+        val tries = if (ladderExhausted && kind != FailKind.NETWORK) minOf(s.retryAttempts, 1) else s.retryAttempts
+        val d0 = recoverStep(kind, attempt, tries, player.hasNextMediaItem(), s.autoSkipOnError, online, title)
         // el formato cambió: ya se limpió la caché y la URL nueva es buena: se reanuda con ella sin pedir otra
         val d = if (formatChanged && d0.action in setOf(RecoverAction.REFRESH_URL, RecoverAction.YTDLP))
             RecoverDecision(RecoverAction.RETRY_SAME, 0L, false, "Actualizando el formato de audio de $title…") else d0

@@ -61,7 +61,8 @@ fun recoverStep(kind: FailKind, attempt: Int, maxAttempts: Int, hasNext: Boolean
         attempt == 2 -> RecoverAction.REFRESH_URL
         else -> RecoverAction.YTDLP
     }
-    val purge = kind == FailKind.BAD_DATA                                                                  // solo con datos corruptos (o caché mezclada)
+    // datos corruptos o que el reproductor no puede leer: lo guardado se tira, si no el reintento vuelve a leer lo mismo
+    val purge = kind == FailKind.BAD_DATA || kind == FailKind.INCOMPATIBLE
     val msg = if (attempt == 1) "Reintentando $name…" else "Reintentando $name (intento $attempt de $max)…"
     return RecoverDecision(step, backoffMs(attempt), purge, msg)
 }

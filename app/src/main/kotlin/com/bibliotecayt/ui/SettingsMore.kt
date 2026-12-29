@@ -151,7 +151,6 @@ fun SongsPage() {
     SectionTitle("Filas de la lista")
     SToggle("Miniatura en las filas", null, s.rowThumbs) { s.rowThumbs = it }
     SToggle("Nombre del álbum en las filas", null, s.rowAlbum) { s.rowAlbum = it }
-    SToggle("Tocar artista o álbum en las filas", "Abre su pantalla", s.rowTapLinks) { s.rowTapLinks = it }
     SToggle("Duración en las filas", null, s.rowDuration) { s.rowDuration = it }
     SToggle("Año en las filas", null, s.rowYear) { s.rowYear = it }
     SToggle("Género en las filas", null, s.rowGenre) { s.rowGenre = it }

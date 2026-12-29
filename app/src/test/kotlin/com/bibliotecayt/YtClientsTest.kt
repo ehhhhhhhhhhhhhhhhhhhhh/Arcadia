@@ -63,14 +63,14 @@ class YtClientsTest {
         val now = 1_000_000_000L
         val h = ClientHealth()
         // sin datos: el elegido por la medición, luego el orden del pool
-        assertEquals(listOf("web_embedded", "default", "mweb"), rungClients("web_embedded", h, now))
+        assertEquals(listOf("web_embedded", "default", "visionos"), rungClients("web_embedded", h, now))
         // el elegido falla: pasa al final y sale el siguiente
         h.fail("web_embedded", now)
-        assertEquals(listOf("default", "mweb", "tv"), rungClients("web_embedded", h, now + 1))
-        // «default» falla (bot): se prueba mweb; los tres peldaños usan clientes distintos
+        assertEquals(listOf("default", "visionos", "mweb"), rungClients("web_embedded", h, now + 1))
+        // «default» falla (bot): se prueba visionos; los tres peldaños usan clientes distintos
         h.fail("default", now + 2)
         val three = rungClients("web_embedded", h, now + 3)
-        assertEquals(3, three.toSet().size); assertEquals("mweb", three.first())
+        assertEquals(3, three.toSet().size); assertEquals("visionos", three.first())
         // un cliente que anduvo hace poco va primero aunque no sea el elegido
         h.ok("tv", now + 4)
         assertEquals("tv", rungClients("web_embedded", h, now + 5).first())

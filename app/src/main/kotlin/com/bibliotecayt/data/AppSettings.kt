@@ -77,7 +77,6 @@ class AppSettings(ctx: Context) {
     var singlesAsAlbums by Pref(sp, "singles", true)
     var rowThumbs by Pref(sp, "rthumbs", true)
     var rowAlbum by Pref(sp, "ralbum", true)
-    var rowTapLinks by Pref(sp, "rtaplinks", true)        // tocar el artista / el álbum en la fila abre su pantalla
     var rowDuration by Pref(sp, "rdur", true)
     var showDownloadBadge by Pref(sp, "dlbadge", true)    // check azul en lo descargado
     var tapCheckDeletes by Pref(sp, "chk_del", true)      // tocar el check azul ofrece eliminar el archivo descargado

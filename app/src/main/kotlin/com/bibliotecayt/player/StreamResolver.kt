@@ -39,6 +39,7 @@ import com.bibliotecayt.data.warmOrder
 import com.bibliotecayt.data.urlExpiryMs
 import com.bibliotecayt.data.ytdlpOptionsFor
 import com.bibliotecayt.data.urlLooksAlive
+import com.bibliotecayt.data.isDirectAudioUrl
 import com.bibliotecayt.data.NetBlocked
 import com.bibliotecayt.data.NetFeature
 import com.bibliotecayt.data.NetPolicy
@@ -93,6 +94,8 @@ object StreamResolver : ResolvingDataSource.Resolver {
     private val cancelledPids = ConcurrentHashMap.newKeySet<String>()       // procesos cortados a propósito: no penalizan la salud de la vía
     private val announced = ConcurrentHashMap.newKeySet<String>()           // canciones que el reproductor está esperando (se les informa el progreso)
     private val formatGuard = com.bibliotecayt.data.FormatGuard()
+    private val clientOf = ConcurrentHashMap<String, String>()              // con qué cliente de YouTube salió cada enlace
+    private val clientByUrl = ConcurrentHashMap<String, String>()
     // yt-dlp: UNA ejecución a la vez (cada una es un Python de >100 MB: dos juntas aumentan el riesgo de que Android cierre la app)
     private val ytSlot = java.util.concurrent.Semaphore(1)
     private val fgActive = java.util.concurrent.atomic.AtomicInteger(0)      // resoluciones de primer plano esperando o corriendo
@@ -142,7 +145,12 @@ object StreamResolver : ResolvingDataSource.Resolver {
      */
     fun invalidate(id: String, useYtDlp: Boolean, otherFormat: Boolean = false) {
         // la vía que dio la URL mala se prueba AL FINAL en el reintento: repetirla primero devolvía la misma URL mala
-        cache.keys.filter { it.substringBefore('#') == id }.forEach { k -> sourceOf.remove(k)?.let { avoid.getOrPut(id) { java.util.concurrent.ConcurrentHashMap.newKeySet() }.add(it) } }
+        cache.keys.filter { it.substringBefore('#') == id }.forEach { k ->
+            sourceOf.remove(k)?.let { avoid.getOrPut(id) { java.util.concurrent.ConcurrentHashMap.newKeySet() }.add(it) }
+            // un enlace recién sacado que ya falla es culpa del cliente que lo dio: la próxima se prueba con otro
+            val c = clientOf.remove(k)
+            if (c != null && System.currentTimeMillis() - (savedAt[k] ?: 0L) < 5 * 60_000L) clientHealth.fail(c, System.currentTimeMillis())
+        }
         cache.keys.removeAll { it.substringBefore('#') == id }
         if (otherFormat) avoid.getOrPut(id) { java.util.concurrent.ConcurrentHashMap.newKeySet() }.apply { add(Strategy.YTDLP); add(Strategy.YTDLP_ALT) }
         persist()
@@ -256,15 +264,16 @@ object StreamResolver : ResolvingDataSource.Resolver {
         try {
             runBlocking { App.engine.await() }
             runningPid = pid; runningWarmId = id; warming.add(id)
+            if (fgActive.get() > 0) return false             // llegó la canción del usuario mientras se preparaba el motor
             val req = YoutubeDLRequest("https://www.youtube.com/watch?v=$id")
             warmClient = pickClientNow()
             applyYtOptions(req, q, Strategy.YTDLP, warmClient)
             req.addOption("--print", "%(id)s|%(urls)s")
             val killer = watch.schedule(Runnable { kill(pid) }, ytTimeoutS(Strategy.YTDLP) + 10L, TimeUnit.SECONDS)
             val out = try { YoutubeDL.getInstance().execute(req, pid, null).out } finally { killer.cancel(false) }
-            val got = parseBatchOutput(out)
+            val got = parseBatchOutput(out).filterValues { isDirectAudioUrl(it) }
             val now = System.currentTimeMillis()
-            for ((gid, url) in got) { val key = "$gid#$q"; cache[key] = url to urlExpiryMs(url, now); savedAt[key] = now; sourceOf[key] = Strategy.YTDLP }
+            for ((gid, url) in got) { val key = "$gid#$q"; cache[key] = url to urlExpiryMs(url, now); savedAt[key] = now; sourceOf[key] = Strategy.YTDLP; clientOf[key] = warmClient ?: "default" }
             if (got.isNotEmpty()) { health.ok(Strategy.YTDLP); clientOk(warmClient); noteYtOk(SystemClock.elapsedRealtime() - t0); ResolveStats.record(Strategy.YTDLP, true, SystemClock.elapsedRealtime() - t0); persist() }
             else if (pid !in cancelledPids) { clientFailed(warmClient); ResolveStats.record(Strategy.YTDLP, false, SystemClock.elapsedRealtime() - t0, "precarga sin resultado") }
             return pid !in cancelledPids
@@ -301,8 +310,12 @@ object StreamResolver : ResolvingDataSource.Resolver {
                 // salud de las vías: se conserva entre sesiones salvo que la app se haya actualizado (puede traer un arreglo)
                 val ver = App.instance.packageManager.getPackageInfo(App.instance.packageName, 0).versionName.orEmpty()
                 if (prefs().getString("health_ver", "") == ver) health.restore(prefs().getString("health", "").orEmpty(), now)
-                else prefs().edit().putString("health_ver", ver).remove("health").apply()
-                for (e in UrlCacheStore.decode(prefs().getString("v1", "").orEmpty(), now)) { cache.putIfAbsent(e.key, e.url to e.expiresAt); savedAt[e.key] = e.savedAt }
+                else {
+                    // versión nueva: ni los enlaces guardados ni el cliente «medido» se eligieron con las reglas de ahora
+                    prefs().edit().putString("health_ver", ver).remove("health").remove("v1").apply()
+                    App.settings.ytClient = ""; App.settings.ytClientDay = 0
+                }
+                for (e in UrlCacheStore.decode(prefs().getString("v1", "").orEmpty(), now).filter { isDirectAudioUrl(it.url) }) { cache.putIfAbsent(e.key, e.url to e.expiresAt); savedAt[e.key] = e.savedAt }
                 formatGuard.restore(prefs().getString("fmt", "").orEmpty())
             }
             loaded = true
@@ -345,6 +358,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
             try {
                 val (strategy, r) = resolve(id, q, fallbackYtDlp)
                 prune(); cache[key] = r; savedAt[key] = System.currentTimeMillis(); sourceOf[key] = strategy
+                if (strategy.isYtDlp) clientOf[key] = clientByUrl.remove(r.first) ?: "default" else clientOf.remove(key)
                 avoid[id]?.remove(strategy)
                 persist()
                 playMetrics.resolved(id, strategy.label, SystemClock.elapsedRealtime() - t0, true)
@@ -431,7 +445,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
                 s to when (s) {
                     Strategy.VR -> timed(s) { probed(id, s, InnerTube.audioUrlVr(id, q)) }
                     Strategy.EMBED -> timed(s) { probed(id, s, InnerTube.audioUrlEmbed(id, q)) }
-                    else -> timed(s) { probed(id, s, viaYtDlp(id, q, ytPid, s)) }
+                    else -> timed(s) { viaYtDlp(id, q, ytPid, s) }
                 }
             }
             futures.add(ecs.submit(task))
@@ -482,7 +496,12 @@ object StreamResolver : ResolvingDataSource.Resolver {
             try { code = c.responseCode } catch (e: java.net.SocketTimeoutException) { timedOut = true } catch (e: java.io.InterruptedIOException) { if (Thread.currentThread().isInterrupted) throw ResolveCancelled("Resolución cancelada"); timedOut = true }
             playMetrics.probed(id, SystemClock.elapsedRealtime() - t0)
             when (probeVerdict(code, if (code != null) c.contentType else null, timedOut)) {
-                ProbeVerdict.BAD -> { if (code != null) playMetrics.httpError(id, code); throw IOException(if (code != null) "La URL de audio respondió HTTP $code" else "No se pudo comprobar la URL de audio") }
+                ProbeVerdict.BAD -> {
+                    // 200/206 es una respuesta correcta: ahí el problema es QUÉ mandó el servidor, y eso es lo que hay que decir
+                    if (code == 200 || code == 206) throw IOException("La URL de audio no es audio (${c.contentType ?: "tipo desconocido"})")
+                    if (code != null) playMetrics.httpError(id, code)
+                    throw IOException(if (code != null) "La URL de audio respondió HTTP $code" else "No se pudo comprobar la URL de audio")
+                }
                 else -> {}   // GOOD o INCONCLUSIVE (red lenta / servidor ocupado): se entrega y decide el reproductor
             }
         } finally { runCatching { c.disconnect() } }
@@ -541,7 +560,7 @@ object StreamResolver : ResolvingDataSource.Resolver {
         try {
             c.connectTimeout = 6000; c.readTimeout = 6000; c.instanceFollowRedirects = true
             c.setRequestProperty("Range", "bytes=0-1"); c.setRequestProperty("User-Agent", InnerTube.UA_VR)
-            c.responseCode in 200..299
+            urlLooksAlive(c.responseCode, c.contentType)
         } finally { c.disconnect() }
     } catch (e: Exception) { false }
 
@@ -655,12 +674,14 @@ object StreamResolver : ResolvingDataSource.Resolver {
                         throw if (timedOut.get()) IOException("yt-dlp tardó demasiado", e) else e
                     }
                     finally { killer.cancel(false) }
-                val url = out.lines().map { it.trim() }.firstOrNull { it.startsWith("https://") }
+                val url = out.lines().map { it.trim() }.firstOrNull { it.startsWith("https://") && isDirectAudioUrl(it) }
                     ?: throw IOException("No se obtuvo la URL de audio")
                 noteYtOk(SystemClock.elapsedRealtime() - tStart)
+                val result = probed(id, strategy, url to urlExpiryMs(url, System.currentTimeMillis()))
                 clientOk(client)
+                clientByUrl[url] = client ?: "default"
                 if (usingOverride) overrideGuard.ok()
-                return url to urlExpiryMs(url, System.currentTimeMillis())
+                return result
             } finally {
                 if (runningPid == pid) runningPid = null
                 ytSlot.release()

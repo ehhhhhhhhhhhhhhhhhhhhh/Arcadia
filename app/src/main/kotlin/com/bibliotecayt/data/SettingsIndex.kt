@@ -166,7 +166,6 @@ val SETTINGS_ENTRIES: List<SettingEntry> = buildList {
     // ---- Canciones: filas, datos y menú
     add(e("songs", "Filas de la lista", "Miniatura en las filas", "", "portada imagen foto caratula cover icono pequena"))
     add(e("songs", "Filas de la lista", "Nombre del álbum en las filas", "", "disco album fila"))
-    add(e("songs", "Filas de la lista", "Tocar artista o álbum en las filas", "Abre su pantalla", "artista album tocar enlace ir fila link"))
     add(e("songs", "Filas de la lista", "Efecto de canción sonando", "Barras animadas, ruedita al cargar y fila resaltada", "sonando reproduciendo animacion ecualizador barras ahora efecto fila resaltar cargando"))
     add(e("songs", "Filas de la lista", "Duración en las filas", "", "tiempo minutos fila"))
     add(e("songs", "Filas de la lista", "Año en las filas", "", "fecha lanzamiento fila"))
