@@ -2,6 +2,7 @@ package com.bibliotecayt.data
 
 import android.net.Uri
 import com.bibliotecayt.App
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -48,47 +49,50 @@ object Backup {
         val any = listOf("playlists", "played", "lyrics", "dislikes", "log", "settings").any { root.has(it) }
         backupProblem(root.optInt("version", 1), any)?.let { error(it) }      // se revisa ANTES de tocar nada
         val d = App.db.dao()
-        val existing = d.playlistsOnce().associateBy { it.name }
         var imported = 0
-        root.optJSONArray("playlists")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val name = o.getString("name")
-                val pid = if (o.optBoolean("fav")) FAV_ID else existing[name]?.id ?: Playlists.create(name).also { imported++ }
-                val sa = o.optJSONArray("songs") ?: continue
-                val list = (0 until sa.length()).map { k ->
-                    val s = sa.getJSONObject(k)
-                    PlaylistSong(pid, s.getString("id"), s.getString("t"), s.getString("a"), s.optString("al").ifBlank { null },
-                        s.optString("th").ifBlank { null }, s.optLong("d"), 0, s.optLong("ad", 0L))
+        // Una copia corrupta o editada puede fallar a mitad de la importación: todas las escrituras de Room deben revertirse juntas.
+        App.db.withTransaction {
+            val existing = d.playlistsOnce().associateBy { it.name }
+            root.optJSONArray("playlists")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val name = o.getString("name")
+                    val pid = if (o.optBoolean("fav")) FAV_ID else existing[name]?.id ?: Playlists.create(name).also { imported++ }
+                    val sa = o.optJSONArray("songs") ?: continue
+                    val list = (0 until sa.length()).map { k ->
+                        val s = sa.getJSONObject(k)
+                        PlaylistSong(pid, s.getString("id"), s.getString("t"), s.getString("a"), s.optString("al").ifBlank { null },
+                            s.optString("th").ifBlank { null }, s.optLong("d"), 0, s.optLong("ad", 0L))
+                    }
+                    Playlists.addSongs(pid, list)
                 }
-                Playlists.addSongs(pid, list)
             }
-        }
-        root.optJSONArray("played")?.let { a ->
-            for (i in 0 until a.length()) {
-                val o = a.getJSONObject(i)
-                d.insertPlayed(Played(o.getString("id"), o.getString("t"), o.getString("a"), null, o.optInt("n", 1), System.currentTimeMillis()))
+            root.optJSONArray("played")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val o = a.getJSONObject(i)
+                    d.insertPlayed(Played(o.getString("id"), o.getString("t"), o.getString("a"), null, o.optInt("n", 1), System.currentTimeMillis()))
+                }
             }
-        }
-        root.optJSONArray("lyrics")?.let { a ->
-            for (i in 0 until a.length()) {
-                val o = a.getJSONObject(i)
-                d.putLyrics(LyricsRow(o.getString("id"), o.getString("p"), o.optString("s").ifBlank { null }, o.optBoolean("e"), System.currentTimeMillis()))
+            root.optJSONArray("lyrics")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val o = a.getJSONObject(i)
+                    d.putLyrics(LyricsRow(o.getString("id"), o.getString("p"), o.optString("s").ifBlank { null }, o.optBoolean("e"), System.currentTimeMillis()))
+                }
             }
-        }
-        root.optJSONArray("dislikes")?.let { a ->
-            for (i in 0 until a.length()) {
-                val o = a.getJSONObject(i)
-                d.putDislike(Dislike(o.getString("ref"), o.getString("kind"), o.optString("label"), System.currentTimeMillis()))
+            root.optJSONArray("dislikes")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val o = a.getJSONObject(i)
+                    d.putDislike(Dislike(o.getString("ref"), o.getString("kind"), o.optString("label"), System.currentTimeMillis()))
+                }
             }
-        }
-        root.optJSONArray("log")?.let { a ->
-            val have = d.logAll().map { it.videoId + "|" + it.playedAt }.toHashSet()
-            for (i in 0 until a.length()) {
-                val o = a.getJSONObject(i)
-                if ((o.getString("id") + "|" + o.getLong("at")) in have) continue
-                d.insertLog(PlayLog(0, o.getString("id"), o.getString("t"), o.getString("a"), o.optString("al").ifBlank { null },
-                    o.optString("th").ifBlank { null }, o.optLong("d"), o.getLong("at")))
+            root.optJSONArray("log")?.let { a ->
+                val have = d.logAll().map { it.videoId + "|" + it.playedAt }.toHashSet()
+                for (i in 0 until a.length()) {
+                    val o = a.getJSONObject(i)
+                    if ((o.getString("id") + "|" + o.getLong("at")) in have) continue
+                    d.insertLog(PlayLog(0, o.getString("id"), o.getString("t"), o.getString("a"), o.optString("al").ifBlank { null },
+                        o.optString("th").ifBlank { null }, o.optLong("d"), o.getLong("at")))
+                }
             }
         }
         root.optJSONObject("settings")?.let { st ->
