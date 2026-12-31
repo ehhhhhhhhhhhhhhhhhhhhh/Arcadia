@@ -35,14 +35,47 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Aplicar política
+        # Las entradas se pasan por env: nunca interpolar datos de workflow_dispatch directamente en el shell.
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_MIN_VERSION_CODE: ${{ inputs.min_version_code }}
+          INPUT_MANDATORY_AFTER: ${{ inputs.mandatory_after }}
+          INPUT_HALTED: ${{ inputs.halted }}
+          INPUT_BLOCKED: ${{ inputs.blocked }}
         run: |
-          gh release download "${{ inputs.tag }}" -p update.json --clobber
+          set -euo pipefail
+
+          # La app descarga releases/latest/download/update.json: editar una versión vieja no tendría efecto.
+          [[ "$INPUT_TAG" =~ ^v[0-9][A-Za-z0-9._-]*$ ]] || { echo "::error::Etiqueta inválida."; exit 1; }
+          LATEST_TAG="$(gh release view --json tagName --jq .tagName)"
+          [ "$INPUT_TAG" = "$LATEST_TAG" ] || {
+            echo "::error::La etiqueta $INPUT_TAG no es la última versión estable ($LATEST_TAG). Elegí la última versión publicada."
+            exit 1
+          }
+
+          gh release download "$INPUT_TAG" -p update.json --clobber
           ARGS=()
-          [ -n "${{ inputs.min_version_code }}" ] && ARGS+=(--min-version-code "${{ inputs.min_version_code }}")
-          if [ -n "${{ inputs.mandatory_after }}" ]; then
-            if [ "${{ inputs.mandatory_after }}" = "-" ]; then ARGS+=(--mandatory-after ""); else ARGS+=(--mandatory-after "${{ inputs.mandatory_after }}"); fi
+
+          if [ -n "$INPUT_MIN_VERSION_CODE" ]; then
+            [[ "$INPUT_MIN_VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "::error::min_version_code debe ser un entero no negativo."; exit 1; }
+            ARGS+=(--min-version-code "$INPUT_MIN_VERSION_CODE")
           fi
-          case "${{ inputs.halted }}" in true|false) ARGS+=(--halted "${{ inputs.halted }}");; esac
-          [ -n "${{ inputs.blocked }}" ] && ARGS+=(--blocked "${{ inputs.blocked }}")
+          if [ -n "$INPUT_MANDATORY_AFTER" ]; then
+            if [ "$INPUT_MANDATORY_AFTER" = "-" ]; then
+              ARGS+=(--mandatory-after "")
+            else
+              ARGS+=(--mandatory-after "$INPUT_MANDATORY_AFTER")
+            fi
+          fi
+          case "$INPUT_HALTED" in
+            true|false) ARGS+=(--halted "$INPUT_HALTED") ;;
+            no_cambiar|"") ;;
+            *) echo "::error::Valor inválido para halted."; exit 1 ;;
+          esac
+          if [ -n "$INPUT_BLOCKED" ]; then
+            [[ "$INPUT_BLOCKED" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "::error::blocked debe contener códigos numéricos separados por comas."; exit 1; }
+            ARGS+=(--blocked "$INPUT_BLOCKED")
+          fi
+
           python3 scripts/set_policy.py "${ARGS[@]}"
-          gh release upload "${{ inputs.tag }}" update.json --clobber
+          gh release upload "$INPUT_TAG" update.json --clobber
