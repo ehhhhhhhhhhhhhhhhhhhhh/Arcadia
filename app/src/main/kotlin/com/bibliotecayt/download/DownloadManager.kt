@@ -100,7 +100,8 @@ object SafWriter {
         var name = base
         var n = 1
         while (dir.findFile("$name.${src.extension}") != null) name = "$base (${n++})"
-        val f = dir.createFile(mime(src.extension), name) ?: error("No se pudo crear el archivo")
+        val finalName = "$name.${src.extension}"
+        val f = dir.createFile(mime(src.extension), finalName) ?: error("No se pudo crear el archivo")
         try {
             val output = ctx.contentResolver.openOutputStream(f.uri)
                 ?: error("El proveedor de archivos no pudo abrir el destino")
