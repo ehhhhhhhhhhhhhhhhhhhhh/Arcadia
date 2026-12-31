@@ -2,6 +2,7 @@ package com.bibliotecayt.download
 
 import android.content.Context
 import com.bibliotecayt.App
+import com.bibliotecayt.player.StreamResolver
 import com.bibliotecayt.data.Net
 import com.bibliotecayt.data.NetFeature
 import com.bibliotecayt.data.NetPolicy
@@ -82,6 +83,12 @@ object YtDlpUpdater {
         NetPolicy.check(NetFeature.UPDATES)
         App.engine.await()
 
+        // No reemplazar el motor mientras se está extrayendo una canción o ejecutando el precalentamiento.
+        val audioManager = App.instance.getSystemService(android.media.AudioManager::class.java)
+        if (StreamResolver.isBusy() || audioManager?.isMusicActive == true) {
+            return@withContext Result.Failed("La actualización se pospuso porque Arcadia está utilizando el motor de audio. Probá de nuevo cuando termine la reproducción.")
+        }
+
         val relTxt = Net.getText(NetFeature.UPDATES, API, mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "Arcadia/6"))
             ?: return@withContext Result.Failed("GitHub no respondió; se mantiene la versión actual")
         val rel = runCatching { JSONObject(relTxt) }.getOrNull() ?: return@withContext Result.Failed("Respuesta de GitHub inválida")
@@ -121,20 +128,28 @@ object YtDlpUpdater {
             if (!Security.sameHash(got, expected))
                 return@withContext Result.Failed("La huella SHA-256 no coincide con la oficial: no se instaló nada")
 
-            val backupDir = File(App.instance.filesDir, "ytdlp_backup").apply { mkdirs() }
-            val backup = File(backupDir, "yt-dlp")
-            target.copyTo(backup, overwrite = true)
-            try {
-                tmp.copyTo(target, overwrite = true)
-                val v = smokeTest()
-                if (v == null || Security.ytdlpVersion(v)?.let { Security.versionCompare(it, latest) } != 0) {
-                    backup.copyTo(target, overwrite = true)
-                    return@withContext Result.Failed("El motor nuevo no arrancó bien; se restauró el anterior")
+            // La descarga y el hash se hacen antes; solo la sustitución y la prueba ocupan el turno exclusivo del motor.
+            val installProblem = try {
+                StreamResolver.withYtSlot("ytdlp-update-${System.nanoTime()}", waitMs = 60_000L) {
+                    val backupDir = File(App.instance.filesDir, "ytdlp_backup").apply { mkdirs() }
+                    val backup = File(backupDir, "yt-dlp")
+                    target.copyTo(backup, overwrite = true)
+                    try {
+                        tmp.copyTo(target, overwrite = true)
+                        val v = smokeTest()
+                        if (v == null || Security.ytdlpVersion(v)?.let { Security.versionCompare(it, latest) } != 0) {
+                            backup.copyTo(target, overwrite = true)
+                            "El motor nuevo no arrancó bien; se restauró el anterior"
+                        } else null
+                    } catch (e: Exception) {
+                        runCatching { backup.copyTo(target, overwrite = true) }
+                        "No se pudo instalar (${e.message?.take(60)}); se restauró el anterior"
+                    }
                 }
             } catch (e: Exception) {
-                runCatching { backup.copyTo(target, overwrite = true) }
-                return@withContext Result.Failed("No se pudo instalar (${e.message?.take(60)}); se restauró el anterior")
+                "No se pudo obtener el turno exclusivo del motor: ${e.message?.take(80)}"
             }
+            if (installProblem != null) return@withContext Result.Failed(installProblem)
             prefs.edit().putString("version", tag).putString("sha256", got).putBoolean("verified", true)
                 .putLong("checked", System.currentTimeMillis()).apply()
             Result.Updated(tag, got, true)
@@ -144,8 +159,10 @@ object YtDlpUpdater {
     }
 
     private fun fallbackLibraryUpdate(tag: String, why: String): Result = try {
-        YoutubeDL.getInstance().updateYoutubeDL(App.instance)
-        val v = installedVersion() ?: tag
+        val v = StreamResolver.withYtSlot("ytdlp-update-fallback-${System.nanoTime()}", waitMs = 60_000L) {
+            YoutubeDL.getInstance().updateYoutubeDL(App.instance)
+            installedVersion() ?: tag
+        }
         prefs.edit().putString("version", v).putString("sha256", "").putBoolean("verified", false)
             .putLong("checked", System.currentTimeMillis()).apply()
         Result.Updated(v, "", false)
