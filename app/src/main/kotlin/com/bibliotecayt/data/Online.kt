@@ -249,7 +249,9 @@ object Online {
         val req = YoutubeDLRequest(listUrl)
         req.addOption("--flat-playlist"); req.addOption("--dump-single-json"); req.addOption("--no-warnings")
         req.addOption("--socket-timeout", "20")
-        val out = YoutubeDL.getInstance().execute(req).out
+        // Las playlists también compiten por el mismo motor pesado: respetar el turno único y poder cancelar el proceso.
+        StreamResolver.applyToolOptions(req, StreamResolver.clientsForTools().firstOrNull())
+        val out = ytdlpExecute(req, "playlist-${System.nanoTime()}")
         val st = out.indexOf('{'); val en = out.lastIndexOf('}')
         if (st < 0 || en <= st) return@withContext null to emptyList<Remote>()
         val root = JSONObject(out.substring(st, en + 1))
