@@ -101,8 +101,19 @@ object SafWriter {
         var n = 1
         while (dir.findFile("$name.${src.extension}") != null) name = "$base (${n++})"
         val f = dir.createFile(mime(src.extension), name) ?: error("No se pudo crear el archivo")
-        ctx.contentResolver.openOutputStream(f.uri)!!.use { o -> src.inputStream().use { it.copyTo(o) } }
-        return f.uri.toString()
+        try {
+            val output = ctx.contentResolver.openOutputStream(f.uri)
+                ?: error("El proveedor de archivos no pudo abrir el destino")
+            val copied = output.use { o ->
+                src.inputStream().use { input -> input.copyTo(o) }
+            }
+            if (copied != src.length()) error("La copia quedó incompleta ($copied de ${src.length()} bytes)")
+            return f.uri.toString()
+        } catch (e: Throwable) {
+            // No dejar archivos vacíos o parciales si el proveedor SAF falla a mitad de la copia.
+            runCatching { f.delete() }
+            throw e
+        }
     }
 }
 
