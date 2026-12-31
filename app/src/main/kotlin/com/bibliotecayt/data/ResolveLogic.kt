@@ -59,6 +59,8 @@ class StrategyHealth {
     /** Para guardar entre sesiones (Android cierra el proceso a menudo: sin esto cada arranque volvería a pagar los fallos). */
     fun export(): String = Strategy.values().joinToString(";") { "${it.name},${fails[it] ?: 0},${lastFailAt[it] ?: 0L}" }
 
+    @Synchronized fun reset() { fails.clear(); lastFailAt.clear(); okStreak.clear() }
+
     fun restore(text: String, now: Long) {
         for (part in text.split(';')) {
             val p = part.split(',')
