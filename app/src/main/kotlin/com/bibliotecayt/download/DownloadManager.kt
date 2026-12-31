@@ -111,6 +111,32 @@ private class BotWallRequeue(val waitMs: Long) : RuntimeException("anti-bot")
 
 object DownloadManager {
     private val _jobs = MutableStateFlow<List<DlJob>>(emptyList())
+    // Protege directorios mientras un trabajo ejecuta yt-dlp/copia el archivo, incluso si el usuario lo cancela.
+    private val workingTmpIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Bytes de directorios temporales que se pueden limpiar sin tocar trabajos en cola o en ejecución. */
+    @Synchronized
+    fun cleanableTemporaryBytes(): Long {
+        val protected = _jobs.value.filter { it.status == Status.QUEUED || it.status == Status.RUNNING }
+            .mapTo(HashSet()) { it.id }.apply { addAll(workingTmpIds) }
+        return File(App.mediaRoot(), ".tmp").listFiles().orEmpty()
+            .filter { it.name !in protected }
+            .sumOf { entry -> entry.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+    }
+
+    /** Elimina únicamente directorios temporales inactivos. pump/enqueue comparten el monitor de este objeto. */
+    @Synchronized
+    fun cleanTemporaryDirectories(): Long {
+        val protected = _jobs.value.filter { it.status == Status.QUEUED || it.status == Status.RUNNING }
+            .mapTo(HashSet()) { it.id }.apply { addAll(workingTmpIds) }
+        var deleted = 0L
+        File(App.mediaRoot(), ".tmp").listFiles().orEmpty().forEach { entry ->
+            if (entry.name in protected) return@forEach
+            val bytes = entry.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            if (entry.deleteRecursively()) deleted += bytes
+        }
+        return deleted
+    }
     val jobs: StateFlow<List<DlJob>> = _jobs
 
     private val infoCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -122,6 +148,7 @@ object DownloadManager {
             .stateIn(App.scope, SharingStarted.Eagerly, emptySet())
     }
 
+    @Synchronized
     fun enqueue(job0: DlJob, infoJson: String? = null) {
         // Seguridad: solo enlaces http(s) válidos (los http se llevan a https); nunca algo que parezca una opción de comando.
         val url = Security.cleanUrl(job0.url)
@@ -213,6 +240,7 @@ object DownloadManager {
     }
 
     private suspend fun run(j: DlJob) {
+        workingTmpIds.add(j.id)
         val root = App.mediaRoot()
         val tmp = File(root, ".tmp/${j.id}")
         try {
@@ -421,6 +449,7 @@ object DownloadManager {
             }
         } finally {
             tmp.deleteRecursively()
+            workingTmpIds.remove(j.id)
             pump()
             warmQueued()
         }
