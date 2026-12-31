@@ -282,12 +282,11 @@ object Online {
                 val saved = Saved.ids.value
                 var n = 0
                 entries.filter { it.id !in saved }.forEach { r ->
-                    DownloadManager.enqueue(
+                    if (DownloadManager.enqueue(
                         DlJob(url = r.url, videoId = r.id, title = r.title, artist = r.artist.ifBlank { "Desconocido" },
                             album = if (listId.startsWith("OLAK")) album else null, thumbUrl = r.thumb, durationSec = r.durationSec,
                             isVideo = false, audioFormat = fmt, audioBitrate = br, height = 0, squareCover = true)
-                    )
-                    n++
+                    )) n++
                 }
                 toast(if (n == 0) "Ya tenés todas las canciones" else "Descargando $n canciones de \"${album ?: "la lista"}\"")
             } catch (e: Throwable) {
