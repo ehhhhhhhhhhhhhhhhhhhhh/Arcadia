@@ -108,6 +108,16 @@ class ResolveLogicTest {
         assertEquals(0, h.consecutiveFails(Strategy.EMBED))
     }
 
+    @Test fun strategyHealthCanResetAfterNetworkChange() {
+        val h = StrategyHealth()
+        h.fail(Strategy.VR, now); h.fail(Strategy.VR, now)
+        assertTrue(h.tripped(Strategy.VR, now + 1))
+        h.reset()
+        assertFalse(h.tripped(Strategy.VR, now + 1))
+        assertEquals(0, h.consecutiveFails(Strategy.VR))
+        assertEquals(0, h.okStreak(Strategy.VR))
+    }
+
     @Test fun singleFailureDoesNotTrip() {
         val h = StrategyHealth(); h.fail(Strategy.VR, now)
         assertFalse(h.tripped(Strategy.VR, now))
