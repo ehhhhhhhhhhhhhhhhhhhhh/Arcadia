@@ -159,7 +159,19 @@ object StreamResolver : ResolvingDataSource.Resolver {
     }
 
     /** El cambio de red (Wi-Fi ↔ datos) invalida las URL, que van atadas a la IP. */
-    fun onNetworkChanged() { cache.clear(); savedAt.clear(); sourceOf.clear(); avoid.clear(); persist() }
+    fun onNetworkChanged() {
+        cache.clear()
+        savedAt.clear()
+        sourceOf.clear()
+        avoid.clear()
+        clientOf.clear()
+        clientByUrl.clear()
+        // La salud de extractores/clientes es específica de la conexión: no arrastrar fallos de Wi-Fi a datos móviles.
+        health.reset()
+        clientHealth.clear()
+        persistHealth()
+        persist()
+    }
 
     /** Corta (a propósito) la ejecución de yt-dlp con ese id de proceso. */
     // duraciones de las últimas extracciones con éxito (en este teléfono): de ahí sale el tope adaptativo de cada ejecución
