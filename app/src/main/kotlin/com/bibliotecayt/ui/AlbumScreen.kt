@@ -112,7 +112,9 @@ fun AlbumScreen(key: String, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         if (sel.active) SelectionBar(sel, playable)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        val keptState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val kept = keepInPlace(keptState, sel.active)
+        LazyColumn(state = keptState, modifier = Modifier.fillMaxSize().then(kept.modifier), contentPadding = PaddingValues(top = kept.top, bottom = 16.dp)) {
             item(key = "header") {
                 DetailHeader(cover, name, subtitle, onBack, { dlg = 1 },
                     onPlay = { if (playable.isNotEmpty()) playList(playable, 0) },

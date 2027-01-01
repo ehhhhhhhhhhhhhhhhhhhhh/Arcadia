@@ -67,7 +67,6 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
     var loadingMore by remember(key) { mutableStateOf(false) }
     var pending by remember(key) { mutableIntStateOf(0) }
     var newestFirst by rememberSaveable { mutableStateOf(true) }
-    var showAllPopular by remember(key) { mutableStateOf(false) }
     var tab by rememberSaveable(key) { mutableIntStateOf(0) }   // 0 = canciones del artista, 1 = tus canciones
     var tabTouched by remember(key) { mutableStateOf(false) }
     val artistPhotos by ArtistPhotos.all.collectAsState()
@@ -130,7 +129,17 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
 
     val p = page
     val photo: String? = realArtistPhoto(p?.thumb, followedRow?.thumb, artistPhotos[localKey])
-    val mine = local?.songs ?: emptyList()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val orderPrefs = remember { context.getSharedPreferences("artist_order", android.content.Context.MODE_PRIVATE) }
+    var savedOrder by remember(localKey) { mutableStateOf(decodeOrder(orderPrefs.getString(localKey, "").orEmpty())) }
+    val base = local?.songs ?: emptyList()
+    val mine = remember(base, savedOrder) { applyManualOrder(base, savedOrder) { it.videoId } }
+    // «Reordenar» activa las barritas ≡ en «Tus canciones»; el orden queda guardado por artista
+    var reordering by remember(key) { mutableStateOf(false) }
+    val dragList = remember(key) { mutableStateListOf<LibSong>() }
+    LaunchedEffect(mine) { dragList.clear(); dragList.addAll(mine) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var allSheet by remember(key) { mutableStateOf(false) }
     val popular = allSongs ?: p?.topSongs ?: emptyList()
     val following = localKey in followedKeys
     val favs by FavArtists.all.collectAsState()
@@ -169,9 +178,21 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
 
     fun openRelease(r: ArtistRelease) = Nav.openAlbumFromArtist(r.browseId, key)
 
+    if (allSheet) AllSongsSheet(name, popular.distinctBy { it.id }, loadingMore) { allSheet = false }
+
     Column(Modifier.fillMaxSize()) {
         if (sel.active) SelectionBar(sel, mine)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        // filas que hay antes de la primera canción (cabecera, nombre, botones, biografía, estado, descargas, pestañas y «Reordenar»)
+        val songsFrom = 3 + (if (p?.bio.orEmpty().isNotBlank()) 1 else 0) + (if (loading || error != null) 1 else 0) + (if (mine.isNotEmpty()) 1 else 0) + 2
+        val reorder = rememberReorder(listState, songsFrom,
+            onMove = { a, b -> if (a in dragList.indices && b in dragList.indices) dragList.add(b, dragList.removeAt(a)) },
+            onDrop = { _, _ ->
+                val keys = dragList.map { it.videoId }
+                savedOrder = keys
+                orderPrefs.edit().putString(localKey, encodeOrder(keys)).apply()
+            })
+        val kept = keepInPlace(listState, sel.active)
+        LazyColumn(modifier = Modifier.fillMaxSize().then(kept.modifier), state = listState, contentPadding = PaddingValues(top = kept.top, bottom = 16.dp)) {
             item(key = "header") {
                 ArtistHero(photo, name, onBack) { dlg = 1 }
             }
@@ -234,26 +255,34 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
                     Text("Todavía no tenés canciones de $name en tu biblioteca.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium)
                 }
-                itemsIndexed(mine, key = { _, t -> "m_" + t.videoId }) { i, t ->
-                    SongRow(t, onClick = { playList(mine, i) }, sel = sel)
+                if (mine.size > 1) item(key = "mine_bar") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { reordering = !reordering; sel.clear() }) {
+                            Icon(if (reordering) Icons.Default.Check else Icons.Default.DragHandle, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp)); Text(if (reordering) "Listo" else "Reordenar")
+                        }
+                    }
+                }
+                val shown: List<LibSong> = if (reordering) dragList else mine
+                itemsIndexed(shown, key = { _, t -> "m_" + t.videoId }) { i, t ->
+                    val k = "m_" + t.videoId
+                    SongRow(t, onClick = { playList(shown.toList(), i) }, modifier = Modifier.draggedLayer(reorder, k),
+                        sel = if (reordering) null else sel, handle = if (reordering) Modifier.dragHandle(reorder, i, k) else null)
                 }
             }
 
             // ---- populares / todas las canciones por popularidad ----
             if (tab == 0 && popular.isNotEmpty()) {
-                item(key = "h_pop") { SectionTitle(if (allSongs != null) "Todas las canciones" else "Populares") }
-                val limit = if (showAllPopular) popular.size else minOf(5, popular.size)
-                itemsIndexed(popular.take(limit), key = { _, r -> "p_" + r.id }) { i, r ->
+                item(key = "h_pop") { SectionTitle("Populares") }
+                itemsIndexed(popular.take(5), key = { _, r -> "p_" + r.id }) { i, r ->
                     RemoteRow(r) { PlayerController.playRemote(popular, i) }
                 }
                 val moreId = p?.moreSongsBrowseId
-                if (allSongs == null && (popular.size > limit || (moreId != null && showAllPopular))) item(key = "pop_more") {
+                if (popular.size > 5 || moreId != null) item(key = "pop_more") {
                     TextButton(onClick = {
-                        showAllPopular = true
-                        if (moreId != null) loadMoreSongs(moreId)
-                    }, Modifier.padding(start = 8.dp), enabled = !loadingMore) {
-                        Text(if (loadingMore) "Cargando…" else "Mostrar todas")
-                    }
+                        allSheet = true
+                        if (moreId != null && allSongs == null && !loadingMore) loadMoreSongs(moreId)
+                    }, Modifier.padding(start = 8.dp)) { Text("Mostrar más") }
                 }
             }
 
@@ -268,7 +297,7 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
             }
             if (tab == 0 && albumsShown.isNotEmpty()) {
                 item(key = "h_albums") { SectionTitle("Álbumes") }
-                item(key = "albums") { ReleaseRow(albumsShown) { openRelease(it) } }
+                item(key = "albums") { ReleaseRow(albumsShown, order = newestFirst) { openRelease(it) } }
                 val link = p?.moreAlbums
                 if (allAlbums == null && link != null) item(key = "albums_more") {
                     TextButton(onClick = { loadMoreReleases(link, true) }, Modifier.padding(start = 8.dp), enabled = !loadingMore) {
@@ -278,7 +307,7 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
             }
             if (tab == 0 && singlesShown.isNotEmpty()) {
                 item(key = "h_singles") { SectionTitle("Sencillos y EP") }
-                item(key = "singles") { ReleaseRow(singlesShown) { openRelease(it) } }
+                item(key = "singles") { ReleaseRow(singlesShown, order = newestFirst) { openRelease(it) } }
                 val link = p?.moreSingles
                 if (allSingles == null && link != null) item(key = "singles_more") {
                     TextButton(onClick = { loadMoreReleases(link, false) }, Modifier.padding(start = 8.dp), enabled = !loadingMore) {
@@ -288,7 +317,7 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
             }
             if (tab == 0 && appears.isNotEmpty()) {
                 item(key = "h_appears") { SectionTitle("Colaboraciones y apariciones") }
-                item(key = "appears") { ReleaseRow(appears, showArtist = true) { openRelease(it) } }
+                item(key = "appears") { ReleaseRow(appears, showArtist = true, order = newestFirst) { openRelease(it) } }
             }
 
             // ---- parecidos y biografía ----
@@ -337,9 +366,28 @@ fun ArtistScreen(key: String, onBack: () -> Unit) {
 }
 
 /** Fila horizontal de discos (álbumes, sencillos o apariciones). */
+/** Todas las canciones del artista en orden de popularidad, en una hoja que se cierra deslizando. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun ReleaseRow(list: List<ArtistRelease>, showArtist: Boolean = false, onClick: (ArtistRelease) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun AllSongsSheet(name: String, songs: List<Remote>, loading: Boolean, onDismiss: () -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Text("Populares de $name", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (loading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(bottom = 24.dp)) {
+            itemsIndexed(songs, key = { _, r -> r.id }) { i, r -> RemoteRow(r) { PlayerController.playRemote(songs, i) } }
+        }
+    }
+}
+
+@Composable
+private fun ReleaseRow(list: List<ArtistRelease>, showArtist: Boolean = false, order: Boolean = true, onClick: (ArtistRelease) -> Unit) {
+    val row = androidx.compose.foundation.lazy.rememberLazyListState()
+    // al cambiar «más nuevos / más antiguos» la fila vuelve al principio (no se queda en el disco que estabas mirando)
+    var shownOrder by rememberSaveable { mutableStateOf(order) }
+    LaunchedEffect(order) { if (shownOrder != order) { row.scrollToItem(0); shownOrder = order } }
+    LazyRow(state = row, contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(list, key = { it.browseId.ifBlank { it.name + it.year } }) { r ->
             Column(Modifier.width(124.dp).clip(RoundedCornerShape(12.dp)).clickable { onClick(r) }.padding(6.dp)) {
                 Cover(r.thumb.ifBlank { null }, Modifier.size(112.dp), 10.dp)

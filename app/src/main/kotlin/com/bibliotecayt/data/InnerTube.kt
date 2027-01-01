@@ -13,6 +13,7 @@ import java.io.IOException
 object InnerTube {
     private const val REMIX_VER = "1.20250310.01.00"
     private const val VR_VER = "1.60.19"
+    private const val WEB_VER = "2.20261201.01.00"
     private const val UA_WEB = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     const val UA_VR = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
     private const val SONGS_FILTER = "EgWKAQIIAWoMEA4QChADEAQQCRAF"   // solo canciones oficiales (con álbum)
@@ -160,6 +161,19 @@ object InnerTube {
         val exp = Uri.parse(url).getQueryParameter("expire")?.toLongOrNull()?.times(1000)
             ?: (System.currentTimeMillis() + 3 * 3600_000L)
         return url to exp
+    }
+
+    /** Descripción completa desde la página del video (cliente web): no depende de que YouTube deje reproducirlo. */
+    fun webDescription(id: String, f: NetFeature = NetFeature.META): String? {
+        val ctx = JSONObject().put("client", JSONObject().put("clientName", "WEB").put("clientVersion", WEB_VER).put("hl", "en"))
+        val j = post("www.youtube.com", "next", JSONObject().put("context", ctx).put("videoId", id), UA_WEB, "1", WEB_VER, f, 4000, 6000)
+        val arr = j.optJSONObject("contents")?.optJSONObject("twoColumnWatchNextResults")?.optJSONObject("results")
+            ?.optJSONObject("results")?.optJSONArray("contents") ?: return null
+        for (i in 0 until arr.length()) {
+            val d = arr.optJSONObject(i)?.optJSONObject("videoSecondaryInfoRenderer")?.optJSONObject("attributedDescription")
+            if (d != null) return d.optString("content").ifBlank { null }
+        }
+        return null
     }
 
     /** Título / artista / álbum de un video de YouTube sin abrir yt-dlp (la hoja de descarga aparece al instante). */

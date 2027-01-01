@@ -1,5 +1,8 @@
 package com.bibliotecayt.ui
 
+import kotlinx.coroutines.Job
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.animation.core.animate
 import androidx.activity.compose.BackHandler
 import com.bibliotecayt.data.opensDownloadedList
 import com.bibliotecayt.data.offlineStartKey
@@ -9,14 +12,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -261,25 +261,16 @@ private fun BoxScope.PlayerOverlay() {
     if (App.settings.playerMode == "tab") { if (PlayerUi.open) PlayerUi.open = false; return }
     BackHandler(enabled = PlayerUi.open) { PlayerUi.open = false }
     val heightPx = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
-    val dragY = remember { Animatable(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var settle by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     // al volver a abrirlo siempre empieza en su sitio
-    LaunchedEffect(PlayerUi.open) { if (PlayerUi.open) dragY.snapTo(0f) }
-    // arrastrar hacia abajo cierra el reproductor; si se suelta antes del umbral, vuelve con un resorte
-    val dragMod = Modifier.pointerInput(heightPx) {
-        detectVerticalDragGestures(
-            onDragEnd = {
-                scope.launch {
-                    if (dragY.value > heightPx * 0.18f) PlayerUi.open = false
-                    else dragY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 400f))
-                }
-            },
-            onDragCancel = { scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 400f)) } },
-            onVerticalDrag = { change, delta ->
-                change.consume()
-                scope.launch { dragY.snapTo((dragY.value + delta).coerceAtLeast(0f)) }
-            }
-        )
+    LaunchedEffect(PlayerUi.open) { if (PlayerUi.open) { settle?.cancel(); dragY = 0f } }
+    // tirar hacia abajo cierra el reproductor; si se suelta antes del umbral (y sin envión), vuelve con un resorte
+    val onPull: (Float) -> Unit = { d -> settle?.cancel(); dragY = (dragY + d).coerceAtLeast(0f) }
+    val onRelease: (Float) -> Unit = { velocity ->
+        if (dragY > heightPx * 0.18f || (velocity > 1400f && dragY > 24f)) PlayerUi.open = false
+        else settle = scope.launch { animate(dragY, 0f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f)) { v, _ -> dragY = v } }
     }
     AnimatedVisibility(
         PlayerUi.open, Modifier.fillMaxSize(),
@@ -289,14 +280,14 @@ private fun BoxScope.PlayerOverlay() {
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    translationY = dragY.value
-                    alpha = 1f - (dragY.value / heightPx).coerceIn(0f, 1f) * 0.6f
+                    translationY = dragY
+                    alpha = 1f - (dragY / heightPx).coerceIn(0f, 1f) * 0.6f
                 }
                 .background(MaterialTheme.colorScheme.background)
                 // que los toques no lleguen a la pantalla de abajo
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         ) {
-            PlayerTab(onClose = { PlayerUi.open = false }, dragModifier = dragMod)
+            PlayerTab(onClose = { PlayerUi.open = false }, pull = PullToClose({ dragY }, onPull, onRelease))
         }
     }
 }

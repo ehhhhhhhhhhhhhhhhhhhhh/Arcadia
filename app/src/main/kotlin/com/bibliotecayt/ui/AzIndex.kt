@@ -65,6 +65,8 @@ fun AzIndex(texts: List<String>, scroller: AzScroller) {
     val current by remember(texts) { derivedStateOf { letterOfIndex(texts, scroller.first()) } }
     val textsNow by rememberUpdatedState(texts)
     val style = s.azStyle
+    val rail = azLetters(s.sortSymbols)
+    val railNow by rememberUpdatedState(rail)
     val primary = MaterialTheme.colorScheme.primary
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -82,7 +84,7 @@ fun AzIndex(texts: List<String>, scroller: AzScroller) {
             idx = i
             letter = indexLetter(all[i])
         } else {
-            letter = letterAt(frac, AZ_LETTERS)
+            letter = letterAt(frac, railNow)
             idx = jumpIndex(letter, starts)
         }
         if (active != letter) { active = letter; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
@@ -132,13 +134,13 @@ fun AzIndex(texts: List<String>, scroller: AzScroller) {
                 else -> {
                     val wheel = style == "wheel"
                     val sel = active ?: current
-                    val selIdx = AZ_LETTERS.indexOf(sel)
+                    val selIdx = rail.indexOf(sel)
                     Column(Modifier.fillMaxSize().then(if (dragging) Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), RoundedCornerShape(10.dp)) else Modifier),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        AZ_LETTERS.forEachIndexed { i, l ->
+                        rail.forEachIndexed { i, l ->
                             val present = starts.containsKey(l)
                             val on = l == sel
-                            val dx = if (wheel) -(sin(PI * i / (AZ_LETTERS.size - 1)) * 6).toFloat() else 0f
+                            val dx = if (wheel) -(sin(PI * i / (rail.size - 1)) * 6).toFloat() else 0f
                             val grow = if (wheel && selIdx >= 0) max(0f, 1f - abs(i - selIdx) / 3f) * 5f else 0f
                             Box(Modifier.weight(1f).fillMaxWidth().offset(x = dx.dp), contentAlignment = Alignment.Center) {
                                 Text(

@@ -75,3 +75,13 @@ fun downloadErrorSummary(message: String?): String {
  */
 fun useFastDownload(enabled: Boolean, isVideo: Boolean, audioFormat: String, validVideoId: Boolean): Boolean =
     enabled && !isVideo && audioFormat == "m4a" && validVideoId
+
+/** Tamaño de cada tramo de una descarga: pedidos cortos para que YouTube no los frene. */
+const val DL_CHUNK = 2L * 1024 * 1024
+/** Cuántas veces seguidas puede fallar un tramo antes de dar la descarga por perdida. */
+const val DL_CHUNK_RETRIES = 3
+
+/** Largo total según «Content-Range: bytes 0-99/1234»; si no viene, el «clen» de la URL. -1 si no se sabe. */
+fun totalLength(contentRange: String?, clen: String?): Long =
+    contentRange?.substringAfterLast('/', "")?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+        ?: clen?.toLongOrNull()?.takeIf { it > 0 } ?: -1L

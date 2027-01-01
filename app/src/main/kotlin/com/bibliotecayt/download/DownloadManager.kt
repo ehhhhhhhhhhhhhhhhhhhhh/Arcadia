@@ -1,5 +1,8 @@
 package com.bibliotecayt.download
 
+import com.bibliotecayt.data.totalLength
+import com.bibliotecayt.data.DL_CHUNK_RETRIES
+import com.bibliotecayt.data.DL_CHUNK
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -382,20 +385,17 @@ object DownloadManager {
                 out.delete()
             }
 
-            // Completa álbum / año / género / sello que falten (primero la descripción, después el catálogo en línea)
-            val info = if (j.isVideo || !App.settings.metaAuto) null else runCatching {
-                Enrich.complete(j.videoId, j.title, j.artist, j.durationSec, j.album, j.year, j.genre, j.trackNo, j.label)
-            }.getOrNull()
             App.db.dao().insert(
                 Track(
-                    videoId = j.videoId, title = j.title, artist = j.artist, album = info?.album ?: j.album,
+                    videoId = j.videoId, title = j.title, artist = j.artist, album = j.album,
                     filePath = finalPath, isVideo = j.isVideo, durationSec = j.durationSec,
                     thumbPath = downloadThumb(j), quality = j.qualityLabel, sizeBytes = size, sourceUrl = j.url,
-                    year = info?.year ?: j.year, label = info?.label ?: j.label, genre = info?.genre ?: j.genre,
-                    trackNo = info?.trackNo ?: j.trackNo
+                    year = j.year, label = j.label, genre = j.genre,
+                    trackNo = j.trackNo
                 )
             )
-            if (!j.isVideo) com.bibliotecayt.data.AlbumAuto.onSaved(info?.album ?: j.album, j.artist)   // completa el álbum solo (si está activado)
+            // álbum / año / género que falten se completan aparte, así la descarga siguiente arranca ya
+            if (!j.isVideo) Enrich.afterDownload(j.videoId, j.album, j.artist)
             governor.onSuccess()
             botRequeues.remove(j.id)
             patch(j.id) { it.copy(status = Status.DONE, progress = 1f) }
@@ -433,29 +433,65 @@ object DownloadManager {
     @OptIn(UnstableApi::class)
     private fun directAudio(j: DlJob, tmp: File, canceled: () -> Boolean): File {
         val raw = File(tmp, "direct.part")
-        // Lee de la caché de reproducción lo que ya esté (una canción completa se «descarga» al instante, sin red) y baja de la red
-        // solo lo que falte; sin escribir en esa caché (el archivo descargado ya queda guardado aparte).
-        val ds = MediaCache.streamFactory("downloads").setCacheWriteDataSinkFactory(null).createDataSource()
-        try {
-            val len = ds.open(DataSpec(Uri.parse("ytstream:${j.videoId}")))
-            var total = 0L
-            var lastPct = -1
-            raw.outputStream().buffered().use { o ->
-                val buf = ByteArray(64 * 1024)
+        val spec = Uri.parse("ytstream:${j.videoId}")
+        val buf = ByteArray(64 * 1024)
+        var total = 0L
+        var lastPct = -1
+        fun progress(len: Long) {
+            if (len <= 0) return
+            val pct = (total * 100 / len).toInt()
+            if (pct != lastPct) { lastPct = pct; patch(j.id) { it.copy(progress = pct / 100f) } }
+        }
+        raw.outputStream().buffered().use { o ->
+            // lee un pedido ya abierto hasta el final
+            fun drain(ds: androidx.media3.datasource.DataSource, len: Long) {
                 while (true) {
                     if (canceled()) error("Cancelada")
                     val n = ds.read(buf, 0, buf.size)
                     if (n == C.RESULT_END_OF_INPUT) break
                     o.write(buf, 0, n)
                     total += n
-                    if (len > 0) {
-                        val pct = (total * 100 / len).toInt()
-                        if (pct != lastPct) { lastPct = pct; patch(j.id) { it.copy(progress = pct / 100f) } }
-                    }
+                    progress(len)
                 }
             }
-            if (len > 0 && total < len) error("La descarga quedó cortada")
-        } finally { runCatching { ds.close() } }
+            if (MediaCache.isFullyCached(j.videoId)) {
+                // ya está entera en la caché de reproducción: se copia sin usar la red
+                val ds = MediaCache.streamFactory("downloads").setCacheWriteDataSinkFactory(null).createDataSource()
+                try {
+                    val len = ds.open(DataSpec(spec))
+                    drain(ds, len)
+                    if (len > 0 && total < len) error("La descarga quedó cortada")
+                } finally { runCatching { ds.close() } }
+            } else {
+                // Por tramos: un solo pedido largo YouTube lo frena casi a velocidad de reproducción. Si un tramo se corta,
+                // se sigue desde el último byte recibido en vez de empezar de nuevo.
+                val factory = MediaCache.directFactory("downloads")
+                var len = -1L
+                var fails = 0
+                while (len < 0 || total < len) {
+                    if (canceled()) error("Cancelada")
+                    val ds = factory.createDataSource()
+                    val before = total
+                    try {
+                        val want = if (len > 0) minOf(DL_CHUNK, len - total) else DL_CHUNK
+                        ds.open(DataSpec.Builder().setUri(spec).setPosition(total).setLength(want).build())
+                        val range = ds.responseHeaders.entries.firstOrNull { (it.key as String?)?.equals("Content-Range", true) == true }?.value?.firstOrNull()
+                        val size = totalLength(range, runCatching { ds.uri?.getQueryParameter("clen") }.getOrNull())
+                        if (len > 0 && size > 0 && size != len) throw IllegalStateException("El audio cambió a mitad de la descarga")
+                        if (size > 0) len = size
+                        drain(ds, len)
+                        if (len < 0 && total - before < DL_CHUNK) len = total        // sin largo anunciado: un tramo corto es el último
+                        if (total == before) throw java.io.IOException("La descarga quedó cortada")
+                        fails = 0
+                    } catch (e: java.io.IOException) {
+                        if (canceled() || e is NetBlocked || looksLikeBotWall(e.message)) throw e
+                        if (total > before) fails = 0
+                        if (++fails > DL_CHUNK_RETRIES) throw e
+                        Thread.sleep(800L * fails)
+                    } finally { runCatching { ds.close() } }
+                }
+            }
+        }
         // el contenedor se reconoce por los primeros bytes (no por el nombre)
         val head = ByteArray(12).also { h -> raw.inputStream().use { it.read(h) } }
         val ext = when {

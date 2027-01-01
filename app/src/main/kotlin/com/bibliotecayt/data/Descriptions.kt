@@ -52,3 +52,32 @@ fun parseProvided(desc: String): Provided? {
     val year = if (rYear in 1900..2100) rYear else if (pYear in 1900..2100) pYear else 0
     return Provided(head.getOrNull(0), head.getOrNull(1), al, year, label, released)
 }
+
+/** Datos de la canción que se pueden sacar con seguridad de la descripción de YouTube. */
+data class DescInfo(val album: String?, val year: Int, val genre: String?, val label: String?)
+
+private val yearLineRe = Regex("^(?:℗|released on|release date|año|fecha de lanzamiento|lanzamiento)\\b\\D{0,24}((?:19|20)\\d{2})\\b", RegexOption.IGNORE_CASE)
+private val genreLineRe = Regex("^(?:genre|género|genero)\\s*[:：]\\s*([\\p{L}][\\p{L} &/\\-]{1,30})$", RegexOption.IGNORE_CASE)
+private val hashtagRe = Regex("#([\\p{L}\\d]+)")
+private val hashtagGenres = mapOf(
+    "reggaeton" to "Reggaetón", "reguetón" to "Reggaetón", "trap" to "Trap", "rap" to "Rap", "hiphop" to "Hip-Hop",
+    "rock" to "Rock", "rocknacional" to "Rock", "pop" to "Pop", "cumbia" to "Cumbia", "cumbia420" to "Cumbia",
+    "rkt" to "RKT", "cuarteto" to "Cuarteto", "salsa" to "Salsa", "bachata" to "Bachata", "merengue" to "Merengue",
+    "folklore" to "Folklore", "tango" to "Tango", "jazz" to "Jazz", "blues" to "Blues", "metal" to "Metal", "punk" to "Punk",
+    "indie" to "Indie", "electronica" to "Electrónica", "electrónica" to "Electrónica", "edm" to "Electrónica",
+    "house" to "House", "techno" to "Techno", "reggae" to "Reggae", "rnb" to "R&B", "kpop" to "K-Pop", "lofi" to "Lo-Fi"
+)
+
+/**
+ * Año: «Provided to YouTube by» (℗ / Released on) o una línea explícita de año. NO se usa la fecha de subida del video.
+ * Género: una línea «Género: …» o un hashtag conocido. Álbum y sello: solo de las descripciones oficiales.
+ */
+fun descInfo(desc: String): DescInfo {
+    val lines = desc.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val prov = parseProvided(desc)
+    var year = prov?.year ?: 0
+    if (year <= 0) year = lines.firstNotNullOfOrNull { yearLineRe.find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
+    val genre = lines.firstNotNullOfOrNull { genreLineRe.find(it)?.groupValues?.get(1)?.trim() }
+        ?: hashtagRe.findAll(desc).firstNotNullOfOrNull { hashtagGenres[it.groupValues[1].lowercase()] }
+    return DescInfo(prov?.album, year, genre, prov?.label)
+}

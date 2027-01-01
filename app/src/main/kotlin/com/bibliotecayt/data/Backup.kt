@@ -39,13 +39,19 @@ object Backup {
         val lg = JSONArray()
         d.logAll().forEach { lg.put(JSONObject().put("id", it.videoId).put("t", it.title).put("a", it.artist).put("al", it.album ?: "").put("th", it.thumb ?: "").put("d", it.durationSec).put("at", it.playedAt)) }
         root.put("log", lg)
-        App.instance.contentResolver.openOutputStream(out)!!.use { it.write(root.toString().toByteArray()) }
+        val fw = JSONArray()
+        d.followedOnce().forEach { fw.put(JSONObject().put("ref", it.ref).put("name", it.name).put("b", it.browseId ?: "").put("th", it.thumb ?: "").put("at", it.followedAt)) }
+        root.put("followed", fw)
+        val fa = JSONArray()
+        d.favAlbumsOnce().forEach { fa.put(JSONObject().put("ref", it.ref).put("name", it.name).put("a", it.artist).put("th", it.thumb ?: "").put("at", it.addedAt)) }
+        root.put("albums", fa)
+        App.instance.contentResolver.openOutputStream(out, "wt")!!.use { it.write(root.toString().toByteArray()) }
     }
 
     suspend fun restore(src: Uri): String = withContext(Dispatchers.IO) {
         val txt = App.instance.contentResolver.openInputStream(src)!!.bufferedReader().use { it.readText() }
         val root = JSONObject(txt)
-        val any = listOf("playlists", "played", "lyrics", "dislikes", "log", "settings").any { root.has(it) }
+        val any = listOf("playlists", "played", "lyrics", "dislikes", "log", "followed", "albums", "settings").any { root.has(it) }
         backupProblem(root.optInt("version", 1), any)?.let { error(it) }      // se revisa ANTES de tocar nada
         val d = App.db.dao()
         val existing = d.playlistsOnce().associateBy { it.name }
@@ -89,6 +95,18 @@ object Backup {
                 if ((o.getString("id") + "|" + o.getLong("at")) in have) continue
                 d.insertLog(PlayLog(0, o.getString("id"), o.getString("t"), o.getString("a"), o.optString("al").ifBlank { null },
                     o.optString("th").ifBlank { null }, o.optLong("d"), o.getLong("at")))
+            }
+        }
+        root.optJSONArray("followed")?.let { a ->
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                d.putFollowed(FollowedArtist(o.getString("ref"), o.getString("name"), o.optString("b").ifBlank { null }, o.optString("th").ifBlank { null }, o.optLong("at")))
+            }
+        }
+        root.optJSONArray("albums")?.let { a ->
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                d.putFavAlbum(FavAlbum(o.getString("ref"), o.getString("name"), o.optString("a"), o.optString("th").ifBlank { null }, o.optLong("at")))
             }
         }
         root.optJSONObject("settings")?.let { st ->

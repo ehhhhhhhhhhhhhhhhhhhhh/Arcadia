@@ -168,7 +168,7 @@ object Online {
     }
 
     /**
-     * Búsqueda de YouTube Music. Las canciones se muestran APENAS llegan ([onPartial]); los álbumes, artistas y el orden fino por álbum
+     * Búsqueda de YouTube Music. Las canciones se muestran APENAS llegan ([onPartial]); los álbumes, artistas 
      * llegan después sin hacer esperar a nadie. Si no devuelve canciones, yt-dlp de respaldo.
      */
     private suspend fun searchInnerTube(q: String, ytdlpBackup: Boolean, onPartial: (SearchBundle) -> Unit = {}): SearchBundle {
@@ -180,23 +180,14 @@ object Online {
             val rd = async(Dispatchers.IO) {
                 if (!wantArtists) emptyList() else try { InnerTube.searchArtists(q) } catch (e: NetBlocked) { emptyList() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
             }
-            val songs = sd.await()
-            val heard = heardArtists()
-            val aff = affinity()
-            val first = withContext(Dispatchers.Default) { orderResults(q, songs, null, heard, aff) }
-            if (first.isNotEmpty()) onPartial(SearchBundle(first, emptyList(), emptyList()))        // ya se puede ver y tocar
+            // Las canciones quedan EN EL ORDEN DE YOUTUBE MUSIC: no se reordenan (solo se quitan ids repetidos)
+            val songs = sd.await().distinctBy { it.id }
+            if (songs.isNotEmpty()) onPartial(SearchBundle(songs, emptyList(), emptyList()))        // ya se puede ver y tocar
             val albumHits = ad.await()
             val artistHits = rd.await()
             val best = bestAlbumMatch(q, albumHits)
-            // el orden del disco solo importa si lo buscado ES un álbum; no se deja esperando más de 3,5 s
-            val albumTracks = best?.let { b ->
-                kotlinx.coroutines.withTimeoutOrNull(3_500) {
-                    try { withContext(Dispatchers.IO) { InnerTube.albumTracks(b.browseId, b.name, b.artist) } } catch (e: NetBlocked) { throw e } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
-                }
-            }
-            val ordered = if (albumTracks != null) withContext(Dispatchers.Default) { orderResults(q, songs, albumTracks, heard, aff) } else first
             val finalSongs = when {
-                ordered.isNotEmpty() -> ordered
+                songs.isNotEmpty() -> songs
                 ytdlpBackup -> flat("ytsearch20:$q", 20, query = q)     // respaldo: la búsqueda de YouTube Music no devolvió nada
                 else -> throw java.io.IOException(innerFailure?.message ?: "InnerTube no devolvió resultados")
             }

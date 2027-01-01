@@ -6,6 +6,8 @@ package com.bibliotecayt.data
  */
 const val META_RETRY_MS = 14L * 24 * 3600_000
 const val META_AUTO_BATCH = 30
+/** Al reproducir: si no se encontró todo, se vuelve a intentar al día siguiente. */
+const val META_PLAY_RETRY_MS = 24L * 3600_000
 
 data class MetaRow(val id: Long, val videoId: String, val album: String?, val year: Int, val genre: String?)
 

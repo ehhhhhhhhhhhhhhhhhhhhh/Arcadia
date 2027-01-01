@@ -267,8 +267,9 @@ fun SongsTab() {
                     list.map { when (spec.key) { SortKey.ARTIST -> it.artist; SortKey.ALBUM -> it.album ?: ""; else -> it.title } }
                 }
                 Box(Modifier.fillMaxSize()) {
-                    LazyColumn(state = UiState.songs, modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(end = if (azOn) azEndPadding() else 0.dp)) {
+                    val kept = keepInPlace(UiState.songs, sel.active)
+                    LazyColumn(state = UiState.songs, modifier = Modifier.fillMaxSize().then(kept.modifier),
+                        contentPadding = PaddingValues(top = kept.top, end = if (azOn) azEndPadding() else 0.dp)) {
                         itemsIndexed(list, key = { _, x -> x.videoId }) { i, song ->
                             SongRow(song, onClick = { playList(list, i) }, sel = sel)
                         }
@@ -283,15 +284,15 @@ fun SongsTab() {
 }
 
 // ---------------- Álbumes ----------------
-private fun filterAlbums(all: List<Album>, q: String, sort: Int, manual: List<String>): List<Album> {
+private fun filterAlbums(all: List<Album>, q: String, sort: Int, manual: List<String>, symbols: String = App.settings.sortSymbols): List<Album> {
     val n = norm(q)
     val f = if (q.isBlank()) all else all.filter {
         norm(it.name).contains(n) || norm(it.artist).contains(n) || it.songs.any { t -> norm(t.title).contains(n) }
     }
     return when (sort) {
-        0 -> f.sortedWith { a, b -> natCompare(norm(a.name), norm(b.name)) }
-        1 -> f.sortedWith { a, b -> natCompare(norm(a.artist), norm(b.artist)).takeIf { it != 0 } ?: natCompare(norm(a.name), norm(b.name)) }
-        3 -> applyManualOrder(f.sortedWith { a, b -> natCompare(norm(a.name), norm(b.name)) }, manual) { it.key }
+        0 -> f.sortedWith { a, b -> nameCompare(a.name, b.name, symbols) }
+        1 -> f.sortedWith { a, b -> nameCompare(a.artist, b.artist, symbols).takeIf { it != 0 } ?: nameCompare(a.name, b.name, symbols) }
+        3 -> applyManualOrder(f.sortedWith { a, b -> nameCompare(a.name, b.name, symbols) }, manual) { it.key }
         else -> f.sortedByDescending { it.newest }
     }
 }
@@ -351,7 +352,7 @@ private fun AlbumsGrid() {
     val sort = s.albumSort
     val filter = s.albumListFilter
     val manualSaved = s.albumManualOrder
-    val list by produceState(emptyList<Album>(), all, favs, links, savedAlbums, played, liked, q, sort, filter, manualSaved) {
+    val list by produceState(emptyList<Album>(), all, favs, links, savedAlbums, played, liked, q, sort, filter, manualSaved, s.sortSymbols) {
         if (q.isNotEmpty()) delay(150)
         value = withContext(Dispatchers.Default) {
             val entries = buildAlbumEntries(all ?: emptyList(), favs, played, liked, filter, links, savedAlbums)
@@ -429,7 +430,7 @@ private fun AlbumOrderScreen(current: List<Album>, onClose: () -> Unit) {
             Text("Ordenar álbumes", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = {
                 s.albumManualOrder = ""
-                local.sortWith { x, y -> natCompare(norm(x.name), norm(y.name)) }
+                local.sortWith { x, y -> nameCompare(x.name, y.name, s.sortSymbols) }
             }) { Text("Restablecer") }
         }
         Text("Arrastrá ≡ para acomodarlos como quieras. El orden se guarda solo.", Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
@@ -569,7 +570,7 @@ private fun ArtistsList() {
     val sort = s.artistSort
     // los modos (solo seguidos / todos / ambos separados) dependen de los perfiles de artista
     val mode = if (s.artistProfiles) s.artistMode else "all"
-    val view by produceState(ArtistView(emptyList(), emptyList()), all, followed, favs, photos, q, sort, mode) {
+    val view by produceState(ArtistView(emptyList(), emptyList()), all, followed, favs, photos, q, sort, mode, App.settings.sortSymbols) {
         if (q.isNotEmpty()) delay(150)
         value = withContext(Dispatchers.Default) {
             val n = norm(q)
@@ -585,7 +586,7 @@ private fun ArtistsList() {
             fun build(keys: List<String>): List<ArtistEntry> {
                 val es = keys.mapNotNull { entry(it) }.filter { q.isBlank() || norm(it.name).contains(n) }
                 return if (sort == 1) es.sortedWith(compareByDescending<ArtistEntry> { it.songs }.thenBy { it.key })
-                else es.sortedWith { a, b -> natCompare(a.key, b.key) }
+                else es.sortedWith { a, b -> nameCompare(a.name, b.name, App.settings.sortSymbols) }
             }
             ArtistView(build(sec.followed), build(sec.others))
         }
@@ -690,7 +691,9 @@ fun ArtistDetail(key: String, onBack: () -> Unit) {
     LaunchedEffect(a.name) { ArtistPhotos.seed(); if (photo == null) ArtistPhotos.request(a.name) }
     Column(Modifier.fillMaxSize()) {
         if (sel.active) SelectionBar(sel, a.songs)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        val keptState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val kept = keepInPlace(keptState, sel.active)
+        LazyColumn(state = keptState, modifier = Modifier.fillMaxSize().then(kept.modifier), contentPadding = PaddingValues(top = kept.top, bottom = 16.dp)) {
             item(key = "header") {
                 DetailHeader(photo, a.name, "${a.songs.size} canciones · ${fmtLong(a.seconds)}", onBack, { dlg = 1 },
                     onPlay = { playList(a.songs, 0) }, onShuffle = { playList(a.songs, 0, true) }, round = true) { DownloadStatus(a.songs) }
@@ -956,7 +959,8 @@ private fun UserListDetail(id: Long, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         if (sel.active) SelectionBar(sel, songs, inList = id)
-        LazyColumn(state = ls, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        val kept = keepInPlace(ls, sel.active)
+        LazyColumn(state = ls, modifier = Modifier.fillMaxSize().then(kept.modifier), contentPadding = PaddingValues(top = kept.top, bottom = 16.dp)) {
             item(key = "header") {
                 DetailHeader(songs.firstOrNull()?.thumb, pl.name, "${songs.size} canciones · " + fmtLong(songs.sumOf { it.durationSec }),
                     onBack, { dlg = 1 }, onPlay = { playList(songs, 0) }, onShuffle = { playList(songs, 0, true) }) { DownloadStatus(songs) }
@@ -1011,7 +1015,9 @@ private fun VirtualListDetail(id: Long, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         if (sel.active) SelectionBar(sel, songs)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        val keptState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val kept = keepInPlace(keptState, sel.active)
+        LazyColumn(state = keptState, modifier = Modifier.fillMaxSize().then(kept.modifier), contentPadding = PaddingValues(top = kept.top, bottom = 16.dp)) {
             item(key = "header") {
                 DetailHeader(songs.firstOrNull()?.thumb, name, "${songs.size} canciones · " + fmtLong(songs.sumOf { it.durationSec }),
                     onBack, { dlg = 1 }, onPlay = { playList(songs, 0) }, onShuffle = { playList(songs, 0, true) }) {

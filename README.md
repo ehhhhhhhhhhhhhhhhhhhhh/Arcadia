@@ -1,4 +1,4 @@
-# Arcadia (Android) — v7.0.1
+# Arcadia (Android) — v7.0.2
 
 Reproductor y biblioteca musical para Android (Kotlin + Jetpack Compose), evolución de **Biblioteca YT**. Escuchás en la nube, descargás, y manejás tu biblioteca con álbumes completos, artistas, radios, importación desde Spotify, resumen anual (Arcadia Froom) y widgets, con prioridad en **ahorrar datos y batería**.
 

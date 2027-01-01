@@ -172,7 +172,7 @@ private fun Modifier.playerBackground(mode: String, source: String, intensity: F
 
 // ---------------- Reproductor (es una pestaña) ----------------
 @Composable
-fun PlayerTab(onClose: (() -> Unit)? = null, dragModifier: Modifier = Modifier) {
+fun PlayerTab(onClose: (() -> Unit)? = null, pull: PullToClose? = null) {
     val s = App.settings
     // Superpuesto: ocupa TODA la pantalla (también detrás de la barra de estado y la cámara), así que el contenido se corre para no
     // quedar debajo de la cámara, la barra superior, la barra de gestos ni los bordes redondeados. En modo pestaña ya lo hace la app.
@@ -202,10 +202,13 @@ fun PlayerTab(onClose: (() -> Unit)? = null, dragModifier: Modifier = Modifier) 
     var sleepMenu by remember { mutableStateOf(false) }
     val lib by Store.library.collectAsState()
     val vid = PlayerController.currentVideoId
-    val song = remember(vid, lib, PlayerController.title) {
+    val extra by com.bibliotecayt.data.KeptStore.rev.collectAsState()
+    val song = remember(vid, lib, PlayerController.title, extra) {
         lib?.firstOrNull { it.videoId == vid }
             ?: LibSong(vid, PlayerController.title, PlayerController.artist, PlayerController.album.ifBlank { null },
-                PlayerController.artwork?.toString(), (PlayerController.durationMs / 1000), null, 0L)
+                PlayerController.artwork?.toString(), (PlayerController.durationMs / 1000), null, 0L).let { base ->
+                com.bibliotecayt.data.KeptStore.all()[vid]?.let { k -> base.copy(year = k.year, genre = k.genre.ifBlank { null }) } ?: base
+            }
     }
 
     val themeBg = MaterialTheme.colorScheme.surface
@@ -233,8 +236,9 @@ fun PlayerTab(onClose: (() -> Unit)? = null, dragModifier: Modifier = Modifier) 
         read
     } else null
     Box(Modifier.fillMaxSize().playerBackground(bgMode, bgSource, s.playerBgIntensity / 100f, shownTones, themeBg, bgPhase)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(insets).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(dragModifier), verticalAlignment = Alignment.CenterVertically) {
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxSize().pullToClose(pull, scroll).verticalScroll(scroll).windowInsetsPadding(insets).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onClose != null) PressIconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Cerrar el reproductor", Modifier.size(30.dp), tint = fg) }
                 else Spacer(Modifier.width(48.dp))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -254,7 +258,7 @@ fun PlayerTab(onClose: (() -> Unit)? = null, dragModifier: Modifier = Modifier) 
             val coverScale = animateFloatAsState(if (PlayerController.isPlaying) 1f else 0.93f, softSpring(), label = "coverScale")
             AnimatedContent(
                 targetState = PlayerController.artwork,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = pad).aspectRatio(1f).graphicsLayer { scaleX = coverScale.value; scaleY = coverScale.value }.then(dragModifier),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = pad).aspectRatio(1f).graphicsLayer { scaleX = coverScale.value; scaleY = coverScale.value },
                 transitionSpec = {
                     (fadeIn(tween(animMs(360))) + scaleIn(initialScale = 0.9f, animationSpec = tween(animMs(360), easing = FastOutSlowInEasing))) togetherWith
                         (fadeOut(tween(animMs(220))) + scaleOut(targetScale = 1.04f, animationSpec = tween(animMs(220))))

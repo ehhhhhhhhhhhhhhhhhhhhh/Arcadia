@@ -99,7 +99,11 @@ object PlayerController {
             mediaItem.mediaId.takeIf { it.startsWith("yt:") }?.removePrefix("yt:")?.let { com.bibliotecayt.player.Prefetcher.onBecameCurrent(it) }
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) { com.bibliotecayt.player.Prefetcher.cancelAll(); StreamResolver.cancelAhead(keepId = mediaItem.mediaId.removePrefix("yt:")) }
             preloadTones(c)
-            mediaItem.mediaId.removePrefix("yt:").takeIf { it.length == 11 }?.let { com.bibliotecayt.data.Enrich.onPlay(it) }
+            // las descargadas no empiezan con "yt:": el id de YouTube viene en los extras
+            (mediaItem.mediaMetadata.extras?.getString("vid")?.takeIf { it.length == 11 }
+                ?: mediaItem.mediaId.removePrefix("yt:").takeIf { it.length == 11 })?.let {
+                com.bibliotecayt.data.Enrich.onPlay(it, mediaItem.mediaMetadata.title?.toString().orEmpty(), mediaItem.mediaMetadata.artist?.toString().orEmpty())
+            }
             mediaItem.mediaMetadata.let { m ->
                 com.bibliotecayt.data.LyricsAuto.request(mediaItem.mediaId, m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), m.albumTitle?.toString(), 0L)
                 com.bibliotecayt.data.AlbumAuto.onPlay(m.albumTitle?.toString(), m.artist?.toString().orEmpty())

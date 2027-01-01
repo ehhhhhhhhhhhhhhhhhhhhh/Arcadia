@@ -33,12 +33,6 @@ fun SortKey.dirLabel(asc: Boolean): String = when (this) {
     SortKey.RANDOM -> "Al azar"
 }
 
-private fun textGroup(raw: String, symbols: String): Int {
-    val c = raw.trimStart().firstOrNull() ?: return 3
-    if (c.isLetter()) return 1
-    return when (symbols) { "first" -> 0; "last" -> 2; else -> 1 }
-}
-
 private class Keyed(val s: LibSong, val group: Int, val text: String, val num: Long, val unknown: Boolean, val title: String)
 
 /**
@@ -52,7 +46,7 @@ fun sortSongs(list: List<LibSong>, spec: SortSpec, played: Map<String, Played>, 
         val title = norm(s.title)
         if (textual) {
             val raw = when (spec.key) { SortKey.ARTIST -> s.artist; SortKey.ALBUM -> s.album ?: ""; else -> s.title }
-            Keyed(s, textGroup(raw, spec.symbols), norm(raw), 0L, false, title)
+            Keyed(s, textGroup(raw, spec.symbols), nameText(raw), 0L, false, title)
         } else {
             val p = played[s.videoId]
             val (v, unk) = when (spec.key) {

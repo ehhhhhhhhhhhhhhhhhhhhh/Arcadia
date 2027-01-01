@@ -25,10 +25,18 @@ fun letterStarts(texts: List<String>): Map<Char, Int> {
 fun jumpIndex(letter: Char, starts: Map<Char, Int>): Int? {
     if (starts.isEmpty()) return null
     starts[letter]?.let { return it }
-    val i = AZ_LETTERS.indexOf(letter)
-    if (i >= 0) for (j in i + 1 until AZ_LETTERS.size) starts[AZ_LETTERS[j]]?.let { return it }
-    return starts.values.maxOrNull()
+    val abc = AZ_LETTERS.drop(1)
+    val i = abc.indexOf(letter)
+    // una letra que no existe nunca manda a los números: va a la siguiente y, si no hay, a la anterior
+    if (i >= 0) {
+        for (j in i + 1 until abc.size) starts[abc[j]]?.let { return it }
+        for (j in i - 1 downTo 0) starts[abc[j]]?.let { return it }
+    }
+    return starts['#'] ?: starts.values.minOrNull()
 }
+
+/** Orden del índice del costado: con los números al final, el # va abajo. */
+fun azLetters(symbols: String): List<Char> = if (symbols == "last") AZ_LETTERS.drop(1) + '#' else AZ_LETTERS
 
 /** Letra que corresponde a un punto del riel (0 = arriba, 1 = abajo). */
 fun letterAt(fraction: Float, letters: List<Char>): Char {
@@ -116,4 +124,20 @@ fun toggleField(list: List<String>, id: String, allowed: List<String>): List<Str
 fun moveField(list: List<String>, id: String, delta: Int): List<String> {
     val i = list.indexOf(id)
     return if (i < 0) list else moveItem(list, i, (i + delta).coerceIn(0, list.lastIndex))
+}
+
+// ---------------------------------------------------------------- orden por nombre
+internal fun textGroup(raw: String, symbols: String): Int {
+    if (raw.isBlank()) return 3
+    // «¿Qué?» o «(Hola)» cuentan por su primera letra, igual que en el índice del costado
+    if (raw.firstOrNull { it.isLetterOrDigit() }?.isLetter() == true) return 1
+    return when (symbols) { "first" -> 0; "last" -> 2; else -> 1 }
+}
+
+internal fun nameText(raw: String): String = norm(raw).dropWhile { !it.isLetterOrDigit() }
+
+/** Orden por nombre (álbumes y artistas) respetando dónde van los números y símbolos. */
+fun nameCompare(a: String, b: String, symbols: String): Int {
+    val g = textGroup(a, symbols) - textGroup(b, symbols)
+    return if (g != 0) g else natCompare(nameText(a), nameText(b))
 }

@@ -283,7 +283,7 @@ class PlaybackService : MediaSessionService() {
                     GainBus.tail = com.bibliotecayt.data.inTailZone(pos, dur)
                     GainBus.edge = if (fadeMs > 0L) com.bibliotecayt.data.edgeFade(pos, dur, fadeMs) else 1f
                     delay(if (fadeMs > 0L) 120 else 500)
-                } else { GainBus.edge = 1f; if (!trim) GainBus.tail = false; delay(1000) }
+                } else { GainBus.edge = 1f; if (!trim) GainBus.tail = false; delay(if (fadeMs > 0L || trim) 200 else 1000) }   // al reanudar, el fundido vuelve enseguida
             }
         }
         PlaybackStatus.retryHook = { handler.post { manualRetry() } }
