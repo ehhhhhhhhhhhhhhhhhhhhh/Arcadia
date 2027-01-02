@@ -125,23 +125,30 @@ object DownloadManager {
             .stateIn(App.scope, SharingStarted.Eagerly, emptySet())
     }
 
-    fun enqueue(job0: DlJob, infoJson: String? = null) {
+    @Synchronized
+    fun enqueue(job0: DlJob, infoJson: String? = null): Boolean {
         // Seguridad: solo enlaces http(s) válidos (los http se llevan a https); nunca algo que parezca una opción de comando.
         val url = Security.cleanUrl(job0.url)
         if (url == null || (job0.videoId.isNotBlank() && !Security.isVideoId(job0.videoId) && job0.videoId.length == 11)) {
             com.bibliotecayt.data.toast("El enlace no es válido")
-            return
+            return false
         }
         val job = if (url == job0.url) job0 else job0.copy(url = url)
         if (!job.isVideo && App.settings.skipDuplicates && job.videoId.isNotBlank() && job.videoId in com.bibliotecayt.data.Saved.ids.value) {
             com.bibliotecayt.data.toast("Ya está en tu biblioteca")
-            return
+            return false
         }
+        // Evita que dos accesos (p. ej. tocar dos veces el mismo álbum) descarguen el mismo ID en paralelo.
+        if (job.videoId.isNotBlank() && _jobs.value.any {
+                it.videoId == job.videoId && (it.status == Status.QUEUED || it.status == Status.RUNNING)
+            }) return false
+
         if (infoJson != null) infoCache[job.id] = infoJson
         _jobs.update { it + job }
         startService()
         pump()
         warmQueued()
+        return true
     }
 
     private val warmBusy = java.util.concurrent.atomic.AtomicBoolean(false)
