@@ -36,15 +36,25 @@ class StrategyHealth {
     private val lastFailAt = HashMap<Strategy, Long>()
     private val okStreak = HashMap<Strategy, Int>()
 
+    // El resolvedor puede llamar estos métodos desde varios workers en paralelo.
+    // Todas las operaciones que leen o modifican los mapas comparten el mismo monitor.
+    @Synchronized
     fun ok(s: Strategy) { fails[s] = 0; okStreak[s] = (okStreak[s] ?: 0) + 1 }
+
+    @Synchronized
     fun fail(s: Strategy, now: Long) { fails[s] = (fails[s] ?: 0) + 1; lastFailAt[s] = now; okStreak[s] = 0 }
+
+    @Synchronized
     fun consecutiveFails(s: Strategy) = fails[s] ?: 0
+
+    @Synchronized
     fun okStreak(s: Strategy) = okStreak[s] ?: 0
 
     /**
      * Cuánto se deja descansar una vía según sus fallos seguidos: 3 min, 6, 12, 24… hasta [MAX_COOLDOWN_MS]. Una vía que YouTube
      * cerró (0 aciertos y decenas de fallos) deja de gastar una consulta por canción, pero se vuelve a probar cada pocas horas.
      */
+    @Synchronized
     fun cooldownMs(s: Strategy): Long {
         val f = fails[s] ?: 0
         if (f < TRIP_AFTER) return 0L
@@ -53,12 +63,15 @@ class StrategyHealth {
     }
 
     /** Interruptor abierto: ≥ [TRIP_AFTER] fallos seguidos y el último hace menos que el enfriamiento. */
+    @Synchronized
     fun tripped(s: Strategy, now: Long): Boolean =
         (fails[s] ?: 0) >= TRIP_AFTER && now - (lastFailAt[s] ?: 0L) < cooldownMs(s)
 
     /** Para guardar entre sesiones (Android cierra el proceso a menudo: sin esto cada arranque volvería a pagar los fallos). */
+    @Synchronized
     fun export(): String = Strategy.values().joinToString(";") { "${it.name},${fails[it] ?: 0},${lastFailAt[it] ?: 0L}" }
 
+    @Synchronized
     fun restore(text: String, now: Long) {
         for (part in text.split(';')) {
             val p = part.split(',')
