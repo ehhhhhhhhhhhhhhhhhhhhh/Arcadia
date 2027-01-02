@@ -30,7 +30,7 @@ object Storage {
     suspend fun scan(): StorageReport = withContext(Dispatchers.IO) {
         val dao = App.db.dao()
         val root = App.mediaRoot()
-        val tmp = File(root, ".tmp").walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val tmp = com.bibliotecayt.download.DownloadManager.cleanableTemporaryBytes()
         val tracks = dao.allTracksOnce()
         val thumbs = File(App.instance.filesDir, "thumbs").listFiles()?.filter { it.isFile }?.map { FileEntry(it.absolutePath, it.length()) } ?: emptyList()
         val usedThumbs = tracks.mapNotNull { it.thumbPath }.toSet() + tracks.mapNotNull { it.thumbOrig }.toSet()
@@ -43,7 +43,7 @@ object Storage {
     /** Borra lo elegido; devuelve cuántos bytes se liberaron (aproximado). */
     suspend fun clean(r: StorageReport, tmp: Boolean, cache: Boolean, thumbs: Boolean, media: Boolean): Long = withContext(Dispatchers.IO) {
         var freed = 0L
-        if (tmp) { freed += r.tmpBytes; File(App.mediaRoot(), ".tmp").deleteRecursively() }
+        if (tmp) { freed += com.bibliotecayt.download.DownloadManager.cleanTemporaryDirectories() }
         if (cache) { freed += r.streamCacheBytes; runCatching { MediaCache.clear() } }
         if (thumbs) r.orphanThumbs.forEach { if (runCatching { File(it.path).delete() }.getOrDefault(false)) freed += it.size }
         if (media) r.orphanMedia.forEach { if (runCatching { File(it.path).delete() }.getOrDefault(false)) freed += it.size }
