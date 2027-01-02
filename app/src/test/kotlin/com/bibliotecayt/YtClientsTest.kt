@@ -102,4 +102,11 @@ class YtClientsTest {
         assertEquals(AutoTune.WAIT, d(net = false))
         assertEquals(AutoTune.STOP, d(busy = true, tries = 6))
     }
+    @Test fun clientHealthCanClearOnNetworkChange() {
+        val h = ClientHealth()
+        h.fail("visionos", 1_000L)
+        assertEquals(2, h.rank("visionos", 2_000L))
+        h.clear()
+        assertEquals(1, h.rank("visionos", 2_000L))
+    }
 }

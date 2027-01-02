@@ -25,6 +25,8 @@ class ClientHealth {
     @Synchronized fun ok(c: String, now: Long) { m.getOrPut(c) { E() }.okAt = now }
     @Synchronized fun fail(c: String, now: Long) { m.getOrPut(c) { E() }.failAt = now }
     /** 0 = anduvo hace poco, 1 = sin datos o datos viejos, 2 = falló hace poco. */
+    @Synchronized fun clear() { m.clear() }
+
     @Synchronized fun rank(c: String, now: Long): Int {
         val e = m[c] ?: return 1
         return when {
