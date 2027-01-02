@@ -121,22 +121,44 @@ object PlayerController {
     }
 
     fun connect(ctx: Context) {
-        if (connecting) return
+        // No iniciar una segunda conexión si el controlador ya está conectado.
+        if (connecting || controller != null) return
         connecting = true
-        val token = SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))
-        val f = MediaController.Builder(ctx, token).buildAsync()
-        f.addListener({
-            runCatching {
-                val c = f.get()
-                controller = c
-                if (c.mediaItemCount > 0) { shuffle = com.bibliotecayt.player.PlayState.shuffle; originalOrder = com.bibliotecayt.player.PlayState.order }
-                c.addListener(listener)
-                sync(c)
-                preloadTones(c)
-                pending.forEach { it(c) }
-                pending.clear()
-            }
-        }, ContextCompat.getMainExecutor(ctx))
+        try {
+            val token = SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))
+            val future = MediaController.Builder(ctx, token).buildAsync()
+            future.addListener({
+                try {
+                    val c = future.get()
+                    controller = c
+                    if (c.mediaItemCount > 0) {
+                        shuffle = com.bibliotecayt.player.PlayState.shuffle
+                        originalOrder = com.bibliotecayt.player.PlayState.order
+                    }
+                    c.addListener(listener)
+                    sync(c)
+                    preloadTones(c)
+
+                    // Vaciar la cola antes de ejecutarla: un comando fallido no debe bloquear los siguientes.
+                    val waiting = pending.toList()
+                    pending.clear()
+                    waiting.forEach { command ->
+                        runCatching { command(c) }
+                            .onFailure { com.bibliotecayt.data.CrashLog.record("Comando pendiente del reproductor", it) }
+                    }
+                } catch (e: Throwable) {
+                    controller = null
+                    com.bibliotecayt.data.CrashLog.record("No se pudo conectar con el servicio de reproducción", e)
+                } finally {
+                    // Si falla la conexión, el próximo comando puede volver a intentarlo.
+                    connecting = false
+                }
+            }, ContextCompat.getMainExecutor(ctx))
+        } catch (e: Throwable) {
+            connecting = false
+            controller = null
+            com.bibliotecayt.data.CrashLog.record("No se pudo iniciar la conexión con el servicio de reproducción", e)
+        }
     }
 
     private fun ctl(block: (MediaController) -> Unit) {
